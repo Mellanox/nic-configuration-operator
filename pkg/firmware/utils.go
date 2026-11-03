@@ -34,6 +34,7 @@ import (
 )
 
 type FirmwareUtils interface {
+	VerifyImageBootable(string) error
 	// DownloadFile downloads the file under url and places it locally under destPath
 	DownloadFile(url, destPath string) error
 	// UnzipFiles extract files from the zip archive to destDir
@@ -331,4 +332,17 @@ func copyFile(src, dst string) error {
 	}
 
 	return err
+}
+
+func (u utils) VerifyImageBootable(firmwareBinaryPath string) error {
+	log.Log.V(2).Info("FirmwareUtils.VerifyImageBootable()", "firmwareBinaryPath", firmwareBinaryPath)
+	cmd := u.execInterface.Command("flint", "-i", firmwareBinaryPath, "v")
+	output, err := cmd.CombinedOutput()
+	log.Log.V(2).Info("VerifyImageBootable(): command output", "output", string(output))
+	if err != nil {
+		log.Log.Error(err, "VerifyImageBootable(): flint check failed")
+		return err
+	}
+
+	return nil
 }
