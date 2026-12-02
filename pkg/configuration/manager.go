@@ -575,13 +575,19 @@ func (h configurationManager) ApplyRuntimeConfiguration(ctx context.Context, dev
 		return &types.RuntimeConfigurationApplyResult{Status: types.ApplyStatusFailed}, err
 	}
 
+	// firstUnappliedGroup is the index of the first doSPCX runtime group that has to be applied.
+	// Only the plan's tail starting at that group is replayed, so an already applied disruptive
+	// group (link-runtime toggles the link admin state) is not replayed just because a later group,
+	// such as a CC process that is no longer tracked after a daemon restart, needs work.
 	spectrumXApplied := true
+	firstUnappliedGroup := 0
 	if plan != nil {
-		spectrumXApplied, err = h.validateSpectrumXRuntimeConfig(ctx, device, plan)
+		firstUnappliedGroup, err = h.spectrumXRuntimeFirstUnappliedGroup(ctx, device, plan, false)
 		if err != nil {
 			logger.Error(err, "failed to validate doSPCX runtime configuration", "device", device.Name)
 			return &types.RuntimeConfigurationApplyResult{Status: types.ApplyStatusFailed}, err
 		}
+		spectrumXApplied = firstUnappliedGroup == len(plan.RuntimeConfig)
 	}
 
 	if genericApplied && spectrumXApplied {
@@ -594,18 +600,21 @@ func (h configurationManager) ApplyRuntimeConfiguration(ctx context.Context, dev
 		if err := h.applyGenericRuntimeConfiguration(device); err != nil {
 			return &types.RuntimeConfigurationApplyResult{Status: types.ApplyStatusFailed}, err
 		}
-		// Generic settings may overlap doSPCX paths. Reapply the authored plan afterward even
+		// Generic settings may overlap doSPCX paths. Reapply the whole authored plan afterward even
 		// when it matched before generic configuration was changed.
 		if plan != nil {
 			spectrumXApplied = false
+			firstUnappliedGroup = 0
 		}
 	}
 
 	// The doSPCX plan is applied last so its authored operation ordering and final values win over
 	// any overlapping generic runtime settings.
 	if !spectrumXApplied {
-		logger.Info("applying doSPCX runtime configuration", "device", device.Name, "groups", len(plan.RuntimeConfig))
-		if err := h.applySpectrumXRuntimeConfig(ctx, device, plan); err != nil {
+		logger.Info("applying doSPCX runtime configuration", "device", device.Name,
+			"groups", len(plan.RuntimeConfig)-firstUnappliedGroup, "totalGroups", len(plan.RuntimeConfig),
+			"fromGroupIndex", firstUnappliedGroup)
+		if err := h.applySpectrumXRuntimeGroups(ctx, device, plan, firstUnappliedGroup); err != nil {
 			return &types.RuntimeConfigurationApplyResult{Status: types.ApplyStatusFailed}, err
 		}
 		spectrumXApplied, err = h.validateSpectrumXRuntimeConfig(ctx, device, plan)
