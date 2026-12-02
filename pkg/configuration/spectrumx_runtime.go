@@ -53,6 +53,8 @@ type spectrumXRuntimeTarget struct {
 	port v1alpha1.NicDevicePortSpec
 }
 
+// validateSpectrumXRuntimeConfig reports whether every runtime group of the plan is applied.
+// It stops at the first mismatch, so it is suited for post-apply convergence checks.
 func (h configurationManager) validateSpectrumXRuntimeConfig(
 	ctx context.Context,
 	device *v1alpha1.NicDevice,
@@ -61,48 +63,90 @@ func (h configurationManager) validateSpectrumXRuntimeConfig(
 	if plan == nil {
 		return false, fmt.Errorf("cannot validate a nil doSPCX runtime plan")
 	}
+	firstUnapplied, err := h.spectrumXRuntimeFirstUnappliedGroup(ctx, device, plan, true)
+	if err != nil {
+		return false, err
+	}
+	return firstUnapplied == len(plan.RuntimeConfig), nil
+}
+
+// spectrumXRuntimeFirstUnappliedGroup returns the index of the first runtime group whose state
+// differs from the plan, or len(plan.RuntimeConfig) when the whole plan is applied.
+//
+// Groups before the returned index own final values that already match, so the plan can be
+// resumed from that index without replaying them. This matters because early groups may be
+// disruptive: link-runtime toggles the physical link admin state to apply IPG, so replaying it
+// only because a later group (for example a DOCA SPC-X CC process that is not tracked after a
+// daemon restart) needs work would flap every port.
+//
+// When stopOnMismatch is true the validation is cancelled on the first mismatch and the returned
+// index only signals "not fully applied"; it is not guaranteed to be the first unapplied group.
+func (h configurationManager) spectrumXRuntimeFirstUnappliedGroup(
+	ctx context.Context,
+	device *v1alpha1.NicDevice,
+	plan *spectrumx.Plan,
+	stopOnMismatch bool,
+) (int, error) {
+	if plan == nil {
+		return 0, fmt.Errorf("cannot validate a nil doSPCX runtime plan")
+	}
 	if plan.ConfigureError != nil {
-		return false, fmt.Errorf("doSPCX configure plan is not ready: %w", plan.ConfigureError)
+		return 0, fmt.Errorf("doSPCX configure plan is not ready: %w", plan.ConfigureError)
 	}
 	groupBatches := make([][]spectrumXRuntimeOperationBatch, len(plan.RuntimeConfig))
 	var allBatches []spectrumXRuntimeOperationBatch
 	for i, group := range plan.RuntimeConfig {
 		batches, err := spectrumXRuntimeOperationBatches(ctx, device, group)
 		if err != nil {
-			return false, err
+			return 0, err
 		}
 		groupBatches[i] = batches
 		allBatches = append(allBatches, batches...)
 	}
+	firstUnapplied := len(plan.RuntimeConfig)
 	// Check process readiness before launching any DMS reads. Startup belongs to apply.
+	// A missing CC process only invalidates its own group (and the groups after it);
+	// earlier groups are still validated against the device state.
+ccCheck:
 	for i, group := range plan.RuntimeConfig {
 		if group.Name != spectrumXRuntimeGroupCC {
 			continue
 		}
 		for _, port := range spectrumXRuntimeBatchPorts(groupBatches[i]) {
 			if strings.TrimSpace(port.RdmaInterface) == "" {
-				return false, fmt.Errorf("PCI function %q has no RDMA interface", port.PCI)
+				return 0, fmt.Errorf("PCI function %q has no RDMA interface", port.PCI)
 			}
 			if !h.spectrumXConfigManager.IsDocaSpcXCCRunning(port.RdmaInterface) {
-				log.FromContext(ctx).V(2).Info("required DOCA SPC-X CC process is not running", "rdma", port.RdmaInterface)
-				return false, nil
+				log.FromContext(ctx).V(2).Info("required DOCA SPC-X CC process is not running",
+					"rdma", port.RdmaInterface, "group", group.Name, "groupIndex", i)
+				if stopOnMismatch {
+					return i, nil
+				}
+				firstUnapplied = i
+				break ccCheck
 			}
 		}
 	}
 	lastWriteBatches := spectrumXRuntimeLastWriteBatches(allBatches)
 	workers, workerCtx := errgroup.WithContext(ctx)
 	mismatch := errors.New("runtime configuration differs")
+	groupMatches := make([]bool, len(plan.RuntimeConfig))
 	batchOffset := 0
 	for i, group := range plan.RuntimeConfig {
 		batches := groupBatches[i]
 		offset := batchOffset
 		batchOffset += len(batches)
+		if i >= firstUnapplied {
+			// This group is reapplied anyway; skip its reads.
+			continue
+		}
 		workers.Go(func() error {
 			matches, err := h.validateSpectrumXRuntimeGroup(workerCtx, device, group, batches, offset, lastWriteBatches)
 			if err != nil {
 				return err
 			}
-			if !matches {
+			groupMatches[i] = matches
+			if !matches && stopOnMismatch {
 				return mismatch
 			}
 			return nil
@@ -111,12 +155,17 @@ func (h configurationManager) validateSpectrumXRuntimeConfig(
 	// Wait also joins cancelled workers before the caller can start configuration writes.
 	err := workers.Wait()
 	if ctx.Err() != nil {
-		return false, ctx.Err()
+		return 0, ctx.Err()
 	}
-	if errors.Is(err, mismatch) {
-		return false, nil
+	if err != nil && !errors.Is(err, mismatch) {
+		return 0, err
 	}
-	return err == nil, err
+	for i := 0; i < firstUnapplied; i++ {
+		if !groupMatches[i] {
+			return i, nil
+		}
+	}
+	return firstUnapplied, nil
 }
 
 func (h configurationManager) validateSpectrumXRuntimeGroup(
@@ -210,10 +259,23 @@ func spectrumXRuntimeFinalBatchOperations(
 	return finalOperations
 }
 
+// applySpectrumXRuntimeConfig applies every runtime group of the plan in authored order.
 func (h configurationManager) applySpectrumXRuntimeConfig(
 	ctx context.Context,
 	device *v1alpha1.NicDevice,
 	plan *spectrumx.Plan,
+) error {
+	return h.applySpectrumXRuntimeGroups(ctx, device, plan, 0)
+}
+
+// applySpectrumXRuntimeGroups applies the runtime groups of the plan starting at fromGroup,
+// preserving the authored order of the remaining groups. Groups before fromGroup are expected
+// to be validated as applied by spectrumXRuntimeFirstUnappliedGroup.
+func (h configurationManager) applySpectrumXRuntimeGroups(
+	ctx context.Context,
+	device *v1alpha1.NicDevice,
+	plan *spectrumx.Plan,
+	fromGroup int,
 ) error {
 	if plan == nil {
 		return fmt.Errorf("cannot apply a nil doSPCX runtime plan")
@@ -221,7 +283,15 @@ func (h configurationManager) applySpectrumXRuntimeConfig(
 	if plan.ConfigureError != nil {
 		return fmt.Errorf("doSPCX configure plan is not ready: %w", plan.ConfigureError)
 	}
-	for _, group := range plan.RuntimeConfig {
+	if fromGroup < 0 || fromGroup > len(plan.RuntimeConfig) {
+		return fmt.Errorf("doSPCX runtime group index %d is out of range [0, %d]", fromGroup, len(plan.RuntimeConfig))
+	}
+	for i, group := range plan.RuntimeConfig {
+		if i < fromGroup {
+			log.FromContext(ctx).V(2).Info("skipping doSPCX runtime configuration group",
+				"device", device.Name, "group", group.Name, "reason", "group is already applied")
+			continue
+		}
 		batches, err := spectrumXRuntimeOperationBatches(ctx, device, group)
 		if err != nil {
 			return err
