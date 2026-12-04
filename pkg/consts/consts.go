@@ -183,6 +183,13 @@ const (
 	FEATURE_GATE_FW_RESET_AFTER_CONFIG_UPDATE = "FW_RESET_AFTER_CONFIG_UPDATE"
 	SKIP_VM_CHECK                             = "SKIP_VM_CHECK"
 	SKIP_DEVICE_ON_DISCOVERY_ERROR            = "SKIP_DEVICE_ON_DISCOVERY_ERROR"
+	// NicConfigurationStateFile is the daemon's state file on the host's persistent storage, as seen
+	// in the daemon container (the host's / is mounted at /host). The daemon writes
+	// "CONFIGURING <boot id>" to it when it starts, before it touches any NIC, and
+	// "CONFIGURED <boot id>" each time it releases the nic-configuration.wait label. Node-local
+	// consumers (the SR-IOV config daemon's init container) wait until it reads "CONFIGURED" with
+	// the current boot ID; a node without the file is not managed by this daemon.
+	NicConfigurationStateFile = "/host/var/lib/nvidia-nic-configuration/state"
 
 	MultiplaneModeNone  = "none"
 	MultiplaneModeSwplb = "swplb"
