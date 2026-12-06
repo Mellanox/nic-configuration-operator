@@ -18,6 +18,7 @@ package configuration
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -660,5 +661,174 @@ var _ = Describe("doSPCX runtime configuration", func() {
 		Expect(result.Status).To(Equal(types.ApplyStatusSuccess))
 		Expect(calls).To(HaveLen(6))
 		Expect(calls[2]).To(ContainElement("admin-status=up"))
+	})
+
+	Context("when only part of the runtime plan differs", func() {
+		const (
+			linkPath = "/nvidia/link/physical"
+			ccPath   = "/nvidia/cc/algo/slot/[0]"
+			acclPath = "/nvidia/roce/accl"
+		)
+
+		var (
+			mu    sync.Mutex
+			calls [][]string
+			state map[string]string
+		)
+
+		// stateExec answers DMS reads from the per-path state and applies DMS writes to it,
+		// recording every command. Runtime groups are validated in parallel, so responses must
+		// not depend on command order.
+		stateExec := func(onSet map[string]string) runtimeContextExec {
+			return runtimeContextExec{command: func(_ context.Context, executable string, args ...string) execUtils.Cmd {
+				mu.Lock()
+				defer mu.Unlock()
+				// args: --json -t <target> <path> <leaves...>
+				path := args[3]
+				isSet := false
+				for _, arg := range args[4:] {
+					if strings.Contains(arg, "=") {
+						isSet = true
+					}
+				}
+				output := state[path]
+				if isSet {
+					output = `{"status":"ok"}`
+					if newState, found := onSet[path]; found {
+						state[path] = newState
+					}
+				}
+				return runtimeFakeCommand(output, &calls)(executable, args...)
+			}}
+		}
+
+		linkRuntimeGroup := spectrumx.OperationGroup{
+			Name: "link-runtime", Scope: spectrumXRuntimeScopePerDevice,
+			Operations: []dmscli.XPathOperation{
+				{Path: linkPath, Values: map[string]any{"admin-status": "down"}, TargetClass: spectrumXRuntimeTargetPFNetdevAll},
+				{Path: linkPath, Values: map[string]any{"admin-status": "up"}, TargetClass: spectrumXRuntimeTargetPFNetdevAll},
+			},
+		}
+		ccGroup := spectrumx.OperationGroup{
+			Name: spectrumXRuntimeGroupCC, Scope: spectrumXRuntimeScopePerRDMABond,
+			Operations: []dmscli.XPathOperation{
+				{Path: ccPath, Values: map[string]any{"enabled": true}, TargetClass: spectrumXRuntimeTargetPFRDMAScope},
+			},
+		}
+		linkEventGroup := spectrumx.OperationGroup{
+			Name: "link-event", Scope: spectrumXRuntimeScopePerDevice,
+			Operations: []dmscli.XPathOperation{
+				{Path: acclPath, Values: map[string]any{"tx-window": true}, TargetClass: spectrumXRuntimeTargetPFNetdevAll},
+			},
+		}
+
+		callsContaining := func(element string) [][]string {
+			mu.Lock()
+			defer mu.Unlock()
+			matching := [][]string{}
+			for _, call := range calls {
+				for _, arg := range call {
+					if arg == element {
+						matching = append(matching, call)
+						break
+					}
+				}
+			}
+			return matching
+		}
+
+		BeforeEach(func() {
+			calls = [][]string{}
+			state = map[string]string{
+				linkPath: `{"admin-status":"up"}`,
+				ccPath:   `{"enabled":true}`,
+				acclPath: `{"tx-window":true}`,
+			}
+		})
+
+		It("starts a missing CC process without replaying the applied link-runtime group", func() {
+			device := spectrumXRuntimeTestDevice()
+			plan := &spectrumx.Plan{RuntimeConfig: []spectrumx.OperationGroup{linkRuntimeGroup, ccGroup, linkEventGroup}}
+			managerMock := spectrumxmocks.NewSpectrumXManager(GinkgoT())
+			managerMock.On("GetPreparedPlan", device).Return(plan, nil).Once()
+			// Not tracked before apply (e.g. after a daemon restart), running after apply.
+			managerMock.On("IsDocaSpcXCCRunning", device.Status.Ports[0].RdmaInterface).Return(false).Once()
+			managerMock.On("RunDocaSpcXCC", device.Status.Ports[0]).Return(nil).Once()
+			managerMock.On("IsDocaSpcXCCRunning", device.Status.Ports[0].RdmaInterface).Return(true).Once()
+			validationMock := &configurationmocks.ConfigValidation{}
+			validationMock.On("RuntimeConfigApplied", device).Return(true, nil).Once()
+			manager := configurationManager{
+				configValidation: validationMock, spectrumXConfigManager: managerMock, execInterface: stateExec(nil),
+			}
+
+			result, err := manager.ApplyRuntimeConfiguration(context.Background(), device)
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.Status).To(Equal(types.ApplyStatusSuccess))
+			Expect(callsContaining("admin-status=down")).To(BeEmpty())
+			Expect(callsContaining("admin-status=up")).To(BeEmpty())
+			Expect(callsContaining("enabled=true")).To(HaveLen(1))
+			// Groups after the CC group keep their authored order and are replayed too.
+			Expect(callsContaining("tx-window=true")).To(HaveLen(2))
+		})
+
+		It("replays the plan only from the first mismatching group", func() {
+			device := spectrumXRuntimeTestDevice()
+			state[acclPath] = `{"tx-window":false}`
+			plan := &spectrumx.Plan{RuntimeConfig: []spectrumx.OperationGroup{linkRuntimeGroup, linkEventGroup}}
+			managerMock := spectrumxmocks.NewSpectrumXManager(GinkgoT())
+			managerMock.On("GetPreparedPlan", device).Return(plan, nil).Once()
+			validationMock := &configurationmocks.ConfigValidation{}
+			validationMock.On("RuntimeConfigApplied", device).Return(true, nil).Once()
+			manager := configurationManager{
+				configValidation: validationMock, spectrumXConfigManager: managerMock,
+				execInterface: stateExec(map[string]string{acclPath: `{"tx-window":true}`}),
+			}
+
+			result, err := manager.ApplyRuntimeConfiguration(context.Background(), device)
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.Status).To(Equal(types.ApplyStatusSuccess))
+			Expect(callsContaining("admin-status=down")).To(BeEmpty())
+			Expect(callsContaining("tx-window=true")).To(HaveLen(2))
+		})
+
+		It("reports the first group when it differs and skips reads of later groups", func() {
+			device := spectrumXRuntimeTestDevice()
+			state[linkPath] = `{"admin-status":"down"}`
+			plan := &spectrumx.Plan{RuntimeConfig: []spectrumx.OperationGroup{linkRuntimeGroup, ccGroup, linkEventGroup}}
+			managerMock := spectrumxmocks.NewSpectrumXManager(GinkgoT())
+			managerMock.On("IsDocaSpcXCCRunning", device.Status.Ports[0].RdmaInterface).Return(false).Once()
+			manager := configurationManager{spectrumXConfigManager: managerMock, execInterface: stateExec(nil)}
+
+			firstUnapplied, err := manager.spectrumXRuntimeFirstUnappliedGroup(context.Background(), device, plan, false)
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(firstUnapplied).To(Equal(0))
+			Expect(callsContaining(ccPath)).To(BeEmpty())
+			Expect(callsContaining(acclPath)).To(BeEmpty())
+		})
+
+		It("reports the whole plan as applied when every group matches", func() {
+			device := spectrumXRuntimeTestDevice()
+			plan := &spectrumx.Plan{RuntimeConfig: []spectrumx.OperationGroup{linkRuntimeGroup, ccGroup, linkEventGroup}}
+			managerMock := spectrumxmocks.NewSpectrumXManager(GinkgoT())
+			managerMock.On("IsDocaSpcXCCRunning", device.Status.Ports[0].RdmaInterface).Return(true).Once()
+			manager := configurationManager{spectrumXConfigManager: managerMock, execInterface: stateExec(nil)}
+
+			firstUnapplied, err := manager.spectrumXRuntimeFirstUnappliedGroup(context.Background(), device, plan, false)
+
+			Expect(err).NotTo(HaveOccurred())
+			Expect(firstUnapplied).To(Equal(len(plan.RuntimeConfig)))
+		})
+
+		It("rejects an out-of-range start group", func() {
+			plan := &spectrumx.Plan{RuntimeConfig: []spectrumx.OperationGroup{linkRuntimeGroup}}
+			manager := configurationManager{execInterface: stateExec(nil)}
+
+			Expect(manager.applySpectrumXRuntimeGroups(context.Background(), spectrumXRuntimeTestDevice(), plan, 2)).
+				To(MatchError(ContainSubstring("out of range")))
+			Expect(calls).To(BeEmpty())
+		})
 	})
 })
