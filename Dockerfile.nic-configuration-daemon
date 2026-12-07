@@ -46,6 +46,10 @@ RUN grep -rlE 'doca-repo-prod\.nvidia\.com' /etc/apt/ 2>/dev/null | xargs -r rm 
 
 RUN apt-get update -y
 RUN apt-get install -y --no-install-recommends ${PACKAGES}
+# Pull in the Ubuntu security fixes for packages inherited from the base image
+# (libpcre2-8-0 CVE-2026-86145 et al., libbrotli1 CVE-2026-111497, apt CVE-2026-109518).
+# --only-upgrade never installs anything that is not already present.
+RUN apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0t64 libpcre2-8-0 libbrotli1
 RUN apt-get source ${PACKAGES}
 
 # Work around DMS selecting switchdev representors instead of PF uplinks.
