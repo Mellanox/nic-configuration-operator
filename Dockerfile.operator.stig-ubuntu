@@ -55,6 +55,16 @@ RUN apt-get update -y && \
     rm -rf /tmp/mft-${MFT_VERSION}-x86_64-deb && \
     rm -rf /var/lib/apt/lists/*
 
+# Upgrade packages that have published CVE fixes (Ubuntu equivalent of CVE_UPDATES_RHEL).
+# Space-separated package names, set from .gitlab-ci.yml. Empty means no extra upgrades.
+ARG CVE_UPDATES_UBUNTU=""
+RUN if [ -n "${CVE_UPDATES_UBUNTU}" ]; then \
+        apt-get update -y && \
+        apt-get install -y --no-install-recommends --only-upgrade ${CVE_UPDATES_UBUNTU} && \
+        dpkg-query -W -f='${Package} ${Version}\n' ${CVE_UPDATES_UBUNTU} && \
+        rm -rf /var/lib/apt/lists/*; \
+    fi
+
 WORKDIR /
 COPY --from=builder /workspace/build/manager .
 

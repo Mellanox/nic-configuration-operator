@@ -99,6 +99,16 @@ RUN curl -fsSL https://www.mellanox.com/downloads/MFT/mft-${MFT_VERSION}-x86_64-
     ./install.sh --without-kernel && \
     rm -rf /tmp/mft-${MFT_VERSION}-x86_64-deb
 
+# Upgrade packages that have published CVE fixes (Ubuntu equivalent of CVE_UPDATES_RHEL).
+# Space-separated package names, set from .gitlab-ci.yml. Empty means no extra upgrades.
+ARG CVE_UPDATES_UBUNTU=""
+RUN if [ -n "${CVE_UPDATES_UBUNTU}" ]; then \
+        apt-get update -y && \
+        apt-get install -y --no-install-recommends --only-upgrade ${CVE_UPDATES_UBUNTU} && \
+        dpkg-query -W -f='${Package} ${Version}\n' ${CVE_UPDATES_UBUNTU} && \
+        rm -rf /var/lib/apt/lists/*; \
+    fi
+
 RUN --mount=type=bind,from=doca-dms,source=/debs,target=/tmp/doca-dms \
     if [ -f /tmp/doca-dms/doca-dms.deb ]; then \
         dpkg -i /tmp/doca-dms/doca-dms.deb; \
