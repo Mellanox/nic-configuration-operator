@@ -80,6 +80,10 @@ RUN if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then \
 
 RUN apt-get update -y
 RUN apt-get install -y --no-install-recommends ${PACKAGES}
+# Pull in the Ubuntu security fixes for packages inherited from the base image
+# (libpcre2-8-0 CVE-2026-86145 et al., libbrotli1 CVE-2026-111497, apt CVE-2026-109518).
+# --only-upgrade never installs anything that is not already present.
+RUN apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0t64 libpcre2-8-0 libbrotli1
 RUN apt-get source ${PACKAGES}
 
 RUN --mount=type=bind,from=doca-dms,source=/debs,target=/tmp/doca-dms \
