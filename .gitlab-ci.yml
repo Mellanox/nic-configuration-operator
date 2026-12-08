@@ -80,6 +80,11 @@ variables:  # additional variables are defined at the gitlab group scope
   # Pin the DOCA series per release branch; the resolver selects the last_stable
   # internal build of its latest patch.
   DOCA_SERIES: "3.6"
+  DOCA_DMS_BASE_URL: "https://nbu-nfs.gtm.nvidia.com/auto/swgwork6/amaslennikov/DMS_NETWORK_OPERATOR_26.10_20261116"
+  DOCA_DMS_VERSION: "3.6.1007-1.nco20261208"
+  DOCA_DMS_SHA256_AMD64: 80e0af7c49458f8378c02089a42c207f388ef92bccaee1e54ba2ca9ac1d052b8
+  DOCA_DMS_SHA256_ARM64: 0dccf05af367ba34a8d5ac11a755918538fe05d43dcab53505b6c665dcaf37d6
+  DOCA_DMS_SHA256_RHEL_AMD64: 0d9f2d8f8c167544f83f51c11a4f231c42e8882ab51df65e5fa26f2e62ebeb27
   GOV_READY_POLICY_FILE_PATH: pulse-scan-policies/prodsec_approved_govready_release_policy.json
   CVE_UPDATES_RHEL: "openssl openssl-libs python3 python3-libs python3-urllib3 glib2 util-linux libnghttp2 vim-minimal libarchive libcurl-minimal curl-minimal sqlite-libs libxml2 gzip unbound-libs expat python3-idna attr libattr dbus-broker coreutils-single"
   CVE_UPDATES_UBUNTU: "libpcre2-8-0 libbrotli1 apt libapt-pkg6.0t64"
@@ -142,12 +147,16 @@ resolve-doca-host:
         --platform "linux/$TARGETARCH" \
         --build-arg GOPROXY="$GOPROXY" \
         --build-arg BASE_IMAGE_DOCA_FULL_RT_HOST="$BASE_IMAGE_DOCA_FULL_RT_HOST" \
+        --build-arg DOCA_DMS_URL="${DOCA_DMS_BASE_URL}/doca-dms_${DOCA_DMS_VERSION}_{arch}64.deb" \
+        --build-arg DOCA_DMS_SHA256_AMD64="$DOCA_DMS_SHA256_AMD64" \
+        --build-arg DOCA_DMS_SHA256_ARM64="$DOCA_DMS_SHA256_ARM64" \
         --file "$REGULAR_DOCKERFILE" \
         --tag "$DOCKER_REGISTRY/$REGULAR_IMAGE_NAME:$REGULAR_DOCKER_TAG-$TARGETARCH" \
         .
     - |
-      docker run --rm --platform "linux/$TARGETARCH" --user 0 --entrypoint dpkg-query \
-        "$DOCKER_REGISTRY/$REGULAR_IMAGE_NAME:$REGULAR_DOCKER_TAG-$TARGETARCH" -W doca-dms
+      installed=$(docker run --rm --platform "linux/$TARGETARCH" --user 0 --entrypoint dpkg-query \
+        "$DOCKER_REGISTRY/$REGULAR_IMAGE_NAME:$REGULAR_DOCKER_TAG-$TARGETARCH" -W -f='${Version}' doca-dms)
+      test "$installed" = "$DOCA_DMS_VERSION"
     - docker push "$DOCKER_REGISTRY/$REGULAR_IMAGE_NAME:$REGULAR_DOCKER_TAG-$TARGETARCH"
 
 build-operator-image:
@@ -293,13 +302,17 @@ build-daemon-stig-image-ubuntu:
         --build-arg UBUNTU_STIG_BASE_IMAGE=$UBUNTU_STIG_BASE_IMAGE \
         --build-arg CVE_UPDATES_UBUNTU="$CVE_UPDATES_UBUNTU" \
         --build-arg DOCA_HOST_URL="$DOCA_HOST_UBUNTU_URL" \
+        --build-arg DOCA_DMS_URL="${DOCA_DMS_BASE_URL}/doca-dms_${DOCA_DMS_VERSION}_{arch}64.deb" \
+        --build-arg DOCA_DMS_SHA256_AMD64="$DOCA_DMS_SHA256_AMD64" \
+        --build-arg DOCA_DMS_SHA256_ARM64="$DOCA_DMS_SHA256_ARM64" \
         --file      Dockerfile.daemon.stig-ubuntu \
         --tag       $DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-ubuntu \
         .
     # push
     - |
-      docker run --rm --user 0 --entrypoint dpkg-query \
-        "$DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-ubuntu" -W doca-dms
+      installed=$(docker run --rm --user 0 --entrypoint dpkg-query \
+        "$DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-ubuntu" -W -f='${Version}' doca-dms)
+      test "$installed" = "$DOCA_DMS_VERSION"
     - docker push $DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-ubuntu
     - echo "DAEMON_IMAGE_UBUNTU=$DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-ubuntu" | tee -a build.env
   artifacts:
@@ -342,13 +355,16 @@ build-daemon-stig-image-rhel:
         --build-arg RHEL_STIG_BASE_IMAGE=$RHEL_STIG_BASE_IMAGE \
         --build-arg DOCA_HOST_URL="$DOCA_HOST_RHEL_URL" \
         --build-arg CVE_UPDATES_RHEL="$CVE_UPDATES_RHEL" \
+        --build-arg DOCA_DMS_URL="${DOCA_DMS_BASE_URL}/doca-dms-${DOCA_DMS_VERSION}.el9.x86_64.rpm" \
+        --build-arg DOCA_DMS_SHA256_AMD64="$DOCA_DMS_SHA256_RHEL_AMD64" \
         --file      Dockerfile.daemon.stig-rhel \
         --tag       $DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-rhel \
         .
     # push
     - |
-      docker run --rm --user 0 --entrypoint rpm \
-        "$DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-rhel" -q doca-dms
+      installed=$(docker run --rm --user 0 --entrypoint rpm \
+        "$DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-rhel" -q --qf '%{VERSION}-%{RELEASE}' doca-dms)
+      test "$installed" = "$DOCA_DMS_VERSION.el9"
     - docker push $DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-rhel
     - echo "DAEMON_IMAGE_RHEL=$DOCKER_REGISTRY/$DAEMON_IMAGE_NAME:$DOCKER_TAG-rhel" | tee -a build.env
   artifacts:
