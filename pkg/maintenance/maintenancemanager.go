@@ -195,6 +195,13 @@ func (m maintenanceManager) ReleaseMaintenance(ctx context.Context) error {
 		return err
 	}
 
+	// Tell node-local consumers (the SR-IOV config daemon's init container) that the NICs are
+	// configured in this boot. An error is returned so that the reconcile is retried.
+	if err := WriteNicConfigurationState(NicConfigurationStateConfigured); err != nil {
+		log.Log.Error(err, "failed to write the nic configuration state file")
+		return err
+	}
+
 	return nil
 }
 
