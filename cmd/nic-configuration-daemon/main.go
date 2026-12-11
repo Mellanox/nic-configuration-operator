@@ -75,7 +75,7 @@ func nvConfigOptionsFromEnv() (nvconfig.Options, error) {
 	return nvconfig.Options{UsePCIAddress: usePCIAddress}, nil
 }
 
-const nicDeviceSelectorProbeTimeout = 30 * time.Second
+const selectorProbeTimeout = 30 * time.Second
 
 func main() {
 	ncolog.BindFlags(flag.CommandLine)
@@ -130,12 +130,25 @@ func main() {
 			"to keep daemon memory independent of cluster size", "node", nodeName)
 	}
 
+	scopeNodeMaintenances, err := probeNodeMaintenanceSelector(ctx, restConfig, namespace, nodeName)
+	if err != nil {
+		log.Log.Error(err, "failed to probe NodeMaintenance field selector support")
+		os.Exit(1)
+	}
+	if !scopeNodeMaintenances {
+		log.Log.Info("API server rejected spec.nodeName/spec.requestorID field selectors on NodeMaintenances, "+
+			"caching every NodeMaintenance in the operator namespace. "+
+			"Install a current NodeMaintenance CRD, which declares .spec.nodeName and .spec.requestorID "+
+			"as selectable fields, to keep daemon watch traffic independent of cluster size",
+			"node", nodeName, "namespace", namespace)
+	}
+
 	cacheSelectors := map[client.Object]cache.ByObject{
 		&corev1.ConfigMap{}: {
 			Label: labels.NewSelector().Add(*dospcxDataReq),
 		},
 	}
-	controller.AddNodeScopedCacheObjects(cacheSelectors, nodeName, scopeNicDevices)
+	controller.AddNodeScopedCacheObjects(cacheSelectors, namespace, nodeName, scopeNicDevices, scopeNodeMaintenances)
 
 	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme: scheme,
@@ -272,7 +285,7 @@ func main() {
 
 func probeNicDeviceNodeSelector(
 	ctx context.Context, restConfig *rest.Config, namespace, nodeName string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, nicDeviceSelectorProbeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, selectorProbeTimeout)
 	defer cancel()
 
 	probeClient, err := client.New(restConfig, client.Options{Scheme: scheme})
@@ -280,6 +293,18 @@ func probeNicDeviceNodeSelector(
 		return false, err
 	}
 	return controller.NicDeviceNodeSelectorSupported(ctx, probeClient, namespace, nodeName)
+}
+
+func probeNodeMaintenanceSelector(
+	ctx context.Context, restConfig *rest.Config, namespace, nodeName string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, selectorProbeTimeout)
+	defer cancel()
+
+	probeClient, err := client.New(restConfig, client.Options{Scheme: scheme})
+	if err != nil {
+		return false, err
+	}
+	return controller.NodeMaintenanceSelectorSupported(ctx, probeClient, namespace, nodeName)
 }
 
 func initNicFwMap(namespace string) error {
