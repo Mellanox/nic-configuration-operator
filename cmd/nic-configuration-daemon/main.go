@@ -131,8 +131,7 @@ func main() {
 			"node", nodeName, "namespace", namespace)
 	}
 
-	byObject := make(map[client.Object]cache.ByObject)
-	controller.AddNodeScopedCacheObjects(byObject, namespace, nodeName, scopeNicDevices, scopeNodeMaintenances)
+	byObject := controller.DaemonCacheByObject(namespace, nodeName, scopeNicDevices, scopeNodeMaintenances)
 
 	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme: scheme,
