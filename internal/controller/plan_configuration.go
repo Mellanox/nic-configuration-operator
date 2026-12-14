@@ -195,18 +195,16 @@ func validatePlanGroupRequirements(groups []*planConfigurationGroup) error {
 	return nil
 }
 
-// validateConfigurationRequirements recognizes ownership already established by
-// the host-k8s deployment. These are not readiness certificates: in particular,
-// SPX/SR-IOV setup follows NCO's existing completion gate. Unknown required work
-// must not disappear merely because the library does not own its execution.
 func validateConfigurationRequirements(requirements []plan.Requirement) error {
 	for _, requirement := range requirements {
+		// The plan includes host and operator services. NCO only launches CC.
+		if requirement.Kind == "service" && requirement.Group != "cc" {
+			continue
+		}
 		key := requirement.Stage + "/" + requirement.Group + "/" + requirement.Kind + "/" + requirement.Reference
 		switch key {
-		// Host provisioning owns boot policy, GPUDirect ACS and LLDP.
-		case "prepare/post-breakout/service/spcx-boot-policy", "prepare/post-breakout/service/spcx-gpudirect-acs", "configure/preflight/service/lldpd":
 		// Spectrum-X and SR-IOV operators own eSwitch and xplane setup.
-		case "configure/eswitch/package-runtime/eswitch", "configure/xplane/package-runtime/xplane", "configure/xplane/service/spcx-doca-xplane-boot":
+		case "configure/eswitch/package-runtime/eswitch", "configure/xplane/package-runtime/xplane":
 		// The DMS configuration manager runs the requested CC service on the main PF.
 		case "configure/cc/service/spcx-cc-late", "configure/cc/service/doca_spcx_cc":
 		default:

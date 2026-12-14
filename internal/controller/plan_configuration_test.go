@@ -157,7 +157,7 @@ var _ = Describe("DMS plan configuration", func() {
 		_, err := r.reconcileConfiguration(ctx, nicDeviceConfigurationStatuses{status})
 		Expect(err).To(MatchError(ContainSubstring("has no eligible compiled CC endpoints")))
 	})
-	DescribeTable("limits external requirements to the established host-k8s ownership contract", func(requirement plan.Requirement, supported bool) {
+	DescribeTable("validates CC services and non-service requirements", func(requirement plan.Requirement, supported bool) {
 		err := validateConfigurationRequirements([]plan.Requirement{requirement})
 		if supported {
 			Expect(err).NotTo(HaveOccurred())
@@ -166,13 +166,24 @@ var _ = Describe("DMS plan configuration", func() {
 		}
 	},
 		Entry("delegated eswitch", plan.Requirement{Stage: "configure", Group: "eswitch", Kind: "package-runtime", Reference: "eswitch"}, true),
-		Entry("delegated xplane", plan.Requirement{Stage: "configure", Group: "xplane", Kind: "service", Reference: "spcx-doca-xplane-boot"}, true),
+		Entry("delegated xplane runtime", plan.Requirement{Stage: "configure", Group: "xplane", Kind: "package-runtime", Reference: "xplane"}, true),
+		Entry("host LLDP wrapper", plan.Requirement{Stage: "configure", Group: "preflight", Kind: "service", Reference: "spcx-lldp-config"}, true),
+		Entry("operator-managed XPlane service", plan.Requirement{Stage: "configure", Group: "xplane", Kind: "service", Reference: "new-xplane-service"}, true),
+		Entry("unrelated host service", plan.Requirement{Stage: "prepare", Group: "other", Kind: "service", Reference: "unknown"}, true),
+		Entry("direct CC service", plan.Requirement{Stage: "configure", Group: "cc", Kind: "service", Reference: "doca_spcx_cc"}, true),
 		Entry("existing CC owner", plan.Requirement{Stage: "configure", Group: "cc", Kind: "service", Reference: "spcx-cc-late"}, true),
-		Entry("unknown service in a known group", plan.Requirement{Stage: "configure", Group: "cc", Kind: "service", Reference: "unknown"}, false),
+		Entry("unknown CC service", plan.Requirement{Stage: "configure", Group: "cc", Kind: "service", Reference: "unknown"}, false),
 		Entry("known name in the wrong phase", plan.Requirement{Stage: "prepare", Group: "cc", Kind: "service", Reference: "spcx-cc-late"}, false),
 		Entry("unknown artifact", plan.Requirement{Stage: "prepare", Group: "breakout", Kind: "artifact", Reference: "unknown"}, false),
 		Entry("unknown external dependency", plan.Requirement{Stage: "configure", Group: "cc", Kind: "dependency", Reference: "unknown"}, false),
 	)
+	It("still rejects unsupported CC services after skipping a host service", func() {
+		err := validateConfigurationRequirements([]plan.Requirement{
+			{Stage: "configure", Group: "preflight", Kind: "service", Reference: "spcx-lldp-config"},
+			{Stage: "configure", Group: "cc", Kind: "service", Reference: "unknown"},
+		})
+		Expect(err).To(MatchError("unsupported external plan requirement configure/cc/service/unknown"))
+	})
 	It("matches plan-backed templates only to devices in their namespace", func() {
 		template := &nicConfigurationTemplate{template: v1alpha1.NicConfigurationTemplate{
 			ObjectMeta: metav1.ObjectMeta{Namespace: namespace.Name},

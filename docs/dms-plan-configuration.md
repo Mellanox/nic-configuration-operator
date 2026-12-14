@@ -65,7 +65,7 @@ Morning network probes passed all four paths at 10/10 packets and both RDMA-CM p
 
 ## Council corrections after overnight qualification
 
-The daemon checks external plan requirements before configuration writes. Host provisioning owns boot-policy, GPUDirect ACS and LLDP prerequisites. Spectrum-X and SR-IOV own eswitch and xplane. The daemon accepts the two software CC services when the compiled CC group has target ports. Unknown services, artifacts, groups and dependencies fail explicitly.
+Before writing configuration, the daemon validates only services in the CC group. It accepts `spcx-cc-late` and `doca_spcx_cc` in the configure stage when the compiled group has target ports. Other groups’ services, including host LLDP and Spectrum-X XPlane, are outside NCO’s scope. The daemon still rejects unsupported package runtimes, artifacts and dependencies.
 
 NV intent translation is pure: the caller supplies observed fixed link types explicitly. Ordinary templates retain independent per-ASIC carrier failure handling and their existing skip policy for per-port settings on unbound PFs; PCI MRRS and basic QoS remain requested, and compiled plan intent is never filtered. They retain per-PF unsupported-parameter status; unsupported intent on one PF is never removed from a supported sibling. Force keeps its historical ordinary-NCO reapply behavior through the NV compatibility path, while plan Force remains the library dependency option. Existing library limitations for unsupported shared-RDMA/HWPLB runtime scope remain errors; unsafe legacy RDMA-device fallback is not copied.
 
