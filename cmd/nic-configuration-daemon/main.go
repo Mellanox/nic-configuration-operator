@@ -177,6 +177,13 @@ func main() {
 	hostUtils := host.NewHostUtils()
 	nvConfigUtils := nvconfig.NewNVConfigUtilsWithOptions(nvConfigOptions)
 
+	// Before touching any NIC: mark the node CONFIGURING in this boot, so that node-local consumers
+	// wait for this daemon instance to finish, not only for a previous one.
+	if err := maintenance.WriteNicConfigurationState(maintenance.NicConfigurationStateConfiguring); err != nil {
+		log.Log.Error(err, "failed to write the nic configuration state file")
+		os.Exit(1)
+	}
+
 	deviceDiscovery := devicediscovery.NewDeviceDiscovery(nodeName, nvConfigUtils)
 
 	// Initialize DMS server
