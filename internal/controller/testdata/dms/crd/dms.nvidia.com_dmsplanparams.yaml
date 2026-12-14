@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 NVIDIA CORPORATION & AFFILIATES
 ---
 apiVersion: apiextensions.k8s.io/v1
@@ -51,28 +52,159 @@ spec:
                 description: NodeSelector is required; an explicit empty map selects
                   all nodes.
                 type: object
-              overlay:
-                type: string
               parameters:
                 additionalProperties:
                   type: string
-                description: Parameters supplies additional blueprint-declared values.
-                  Typed fields own reserved keys.
+                description: |-
+                  Parameters supplies blueprint-declared planner values as strings; the
+                  blueprint's parameter declarations determine their types.
                 type: object
-                x-kubernetes-validations:
-                - message: use the planes, overlay and spxgs fields instead of reserved
-                    parameter keys
-                  rule: '!has(self.planes) && !has(self.overlay) && !has(self.SP_XGS)'
-              planes:
-                format: int32
-                minimum: 1
-                type: integer
               platformType:
                 type: string
               profile:
                 type: string
-              spxgs:
-                type: boolean
+              targetMap:
+                description: |-
+                  TargetMap optionally supplies the doSPCX target map to bind, in the form of
+                  a blueprint targetMaps entry. When omitted, exactly one of the blueprint's
+                  authored maps (narrowed by PlatformType) must match the discovered devices.
+                properties:
+                  defaults:
+                    description: Defaults preserves arbitrary renderer values, including
+                      explicit null entries.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                  description:
+                    type: string
+                  inventory_stage:
+                    type: string
+                  naming:
+                    description: Naming retains the upstream target naming mode (empty
+                      means by rail).
+                    type: string
+                  platform_type:
+                    type: string
+                  post_breakout:
+                    description: TargetMapStage preserves targets and complete renderer-specific
+                      device records.
+                    properties:
+                      devices:
+                        description: Devices contains complete JSON object records;
+                          nested values remain unpruned.
+                        items:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        type: array
+                      targets:
+                        items:
+                          description: TargetEntry is a logical target; projected
+                            post-breakout BDFs are not observed hardware.
+                          properties:
+                            bdf:
+                              type: string
+                            device_id:
+                              type: string
+                            id:
+                              type: string
+                            mlx5:
+                              type: string
+                            netdev:
+                              type: string
+                            network:
+                              type: string
+                            nic_index_in_rail:
+                              format: int32
+                              type: integer
+                            pci_bus:
+                              type: string
+                            physical_label:
+                              type: string
+                            plane:
+                              format: int32
+                              type: integer
+                            port:
+                              description: Port is the explicit one-based physical
+                                port, independent of PCI function.
+                              format: int32
+                              maximum: 255
+                              minimum: 1
+                              type: integer
+                            rail:
+                              format: int32
+                              type: integer
+                            rdma_dev:
+                              type: string
+                            role:
+                              type: string
+                          type: object
+                        type: array
+                    type: object
+                  pre_breakout:
+                    description: TargetMapStage preserves targets and complete renderer-specific
+                      device records.
+                    properties:
+                      devices:
+                        description: Devices contains complete JSON object records;
+                          nested values remain unpruned.
+                        items:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
+                        type: array
+                      targets:
+                        items:
+                          description: TargetEntry is a logical target; projected
+                            post-breakout BDFs are not observed hardware.
+                          properties:
+                            bdf:
+                              type: string
+                            device_id:
+                              type: string
+                            id:
+                              type: string
+                            mlx5:
+                              type: string
+                            netdev:
+                              type: string
+                            network:
+                              type: string
+                            nic_index_in_rail:
+                              format: int32
+                              type: integer
+                            pci_bus:
+                              type: string
+                            physical_label:
+                              type: string
+                            plane:
+                              format: int32
+                              type: integer
+                            port:
+                              description: Port is the explicit one-based physical
+                                port, independent of PCI function.
+                              format: int32
+                              maximum: 255
+                              minimum: 1
+                              type: integer
+                            rail:
+                              format: int32
+                              type: integer
+                            rdma_dev:
+                              type: string
+                            role:
+                              type: string
+                          type: object
+                        type: array
+                    type: object
+                  runtime:
+                    description: Runtime preserves arbitrary renderer values, including
+                      explicit null entries.
+                    type: object
+                    x-kubernetes-preserve-unknown-fields: true
+                  schema_version:
+                    format: int32
+                    type: integer
+                required:
+                - schema_version
+                type: object
             required:
             - blueprintRef
             - nodeSelector
@@ -221,6 +353,10 @@ spec:
                       type: string
                     inventory_stage:
                       type: string
+                    naming:
+                      description: Naming retains the upstream target naming mode
+                        (empty means by rail).
+                      type: string
                     nodeUID:
                       description: |-
                         UID is a type that holds unique ID values, including UUIDs.  Because we
@@ -270,6 +406,13 @@ spec:
                               plane:
                                 format: int32
                                 type: integer
+                              port:
+                                description: Port is the explicit one-based physical
+                                  port, independent of PCI function.
+                                format: int32
+                                maximum: 255
+                                minimum: 1
+                                type: integer
                               rail:
                                 format: int32
                                 type: integer
@@ -317,6 +460,13 @@ spec:
                                 type: string
                               plane:
                                 format: int32
+                                type: integer
+                              port:
+                                description: Port is the explicit one-based physical
+                                  port, independent of PCI function.
+                                format: int32
+                                maximum: 255
+                                minimum: 1
                                 type: integer
                               rail:
                                 format: int32

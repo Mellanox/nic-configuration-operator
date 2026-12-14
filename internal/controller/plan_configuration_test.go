@@ -340,13 +340,86 @@ var _ = Describe("DMS plan configuration", func() {
 		_, _, err = r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
 		Expect(err).To(HaveOccurred())
 	})
-	It("preserves explicit false and string coercion input, and rejects reserved collisions", func() {
-		options, err := configurationPlanOptions(dmsv1.DMSPlanSpec{SPXGS: ptr.To(false), Planes: ptr.To(int32(0)), Parameters: map[string]string{"value": "8"}})
+	It("passes planner strings and preserves exact recorded target map values", func() {
+		spec := dmsv1.DMSPlanSpec{Parameters: map[string]string{
+			"SP_XGS": "false", "planes": "2", "overlay": "none", "value": "8",
+		}}
+		options := configurationPlanOptions(spec)
+		Expect(options.Parameters).To(Equal(map[string]any{"SP_XGS": "false", "planes": "2", "overlay": "none", "value": "8"}))
+		Expect(options.TargetMap).To(Equal(plan.TargetMap{}))
+
+		var recorded dmsv1.TargetMap
+		Expect(json.Unmarshal([]byte(`{
+			"schema_version":1,
+			"pre_breakout":{
+				"targets":[{"id":"rail0","rail":0}],
+				"devices":[{"match":{"bdf":"0000:03:00.0"},"extensions":[9007199254740993,null,{"enabled":false}]}]
+			},
+			"defaults":{"value":{"count":9007199254740993}},
+			"runtime":{"optional":null}
+		}`), &recorded)).To(Succeed())
+		bound, err := planTargetMap(recorded)
 		Expect(err).NotTo(HaveOccurred())
-		Expect(options.Parameters).To(Equal(map[string]any{"SP_XGS": false, "planes": 0, "value": "8"}))
-		_, err = configurationPlanOptions(dmsv1.DMSPlanSpec{Parameters: map[string]string{"planes": "2"}})
-		Expect(err).To(HaveOccurred())
+		Expect(bound.PreBreakout.Targets[0].Rail).To(HaveValue(Equal(0)))
+		Expect(bound.PreBreakout.Devices[0]).To(HaveKeyWithValue("extensions", []any{json.Number("9007199254740993"), nil, map[string]any{"enabled": false}}))
+		Expect(bound.Defaults).To(HaveKeyWithValue("value", map[string]any{"count": json.Number("9007199254740993")}))
+		Expect(bound.Runtime).To(HaveKeyWithValue("optional", BeNil()))
+		Expect(bound.PostBreakout).To(BeNil())
+		raw, err := json.Marshal(bound)
+		Expect(err).NotTo(HaveOccurred())
+		var roundTrip dmsv1.TargetMap
+		Expect(json.Unmarshal(raw, &roundTrip)).To(Succeed())
+		restored, err := planTargetMap(roundTrip)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(restored).To(Equal(bound))
 	})
+	It("requires refreshed status for explicit intent and compiles the published host binding", func() {
+		host := params.Status.TargetMapByHost[node.Name]
+		generation := params.Generation
+		params.Spec.TargetMap = host.TargetMap.DeepCopy()
+		params.Spec.TargetMap.InventoryStage = ""
+		params.Spec.TargetMap.Description = "operator-supplied topology"
+		params.Spec.Parameters = map[string]string{"value": "8"}
+		Expect(c.Update(ctx, params)).To(Succeed())
+		Expect(params.Generation).To(BeNumerically(">", generation))
+		_, _, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
+		Expect(err).To(MatchError(ContainSubstring("no current resolved binding")))
+
+		// The recorded map can identify a binding even when two catalog maps match.
+		data := blueprint.Data["blueprint.yaml"]
+		_, catalog, found := strings.Cut(data, "targetMaps:\n")
+		Expect(found).To(BeTrue())
+		catalog, _, found = strings.Cut(catalog, "templates:")
+		Expect(found).To(BeTrue())
+		data = strings.Replace(data, "templates:", strings.Replace(catalog, "test.yaml:", "also-matches.yaml:", 1)+"templates:", 1)
+		loaded, err := plan.Load([]byte(data))
+		Expect(err).NotTo(HaveOccurred())
+		_, err = plan.BuildFromInventory(ctx, loaded, inventory, configurationPlanOptions(params.Spec))
+		Expect(err).To(MatchError(ContainSubstring("exactly one matching target map")))
+		blueprint.Data["blueprint.yaml"] = data
+		Expect(c.Update(ctx, blueprint)).To(Succeed())
+
+		host.Description = "published host binding"
+		host.BlueprintDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(data)))
+		host.ObservedGeneration = params.Generation
+		host.Conditions[0].ObservedGeneration = params.Generation
+		params.Status.TargetMapByHost[node.Name] = host
+		Expect(c.Status().Update(ctx, params)).To(Succeed())
+		Expect(c.Get(ctx, client.ObjectKeyFromObject(params), params)).To(Succeed())
+		Expect(params.Spec.TargetMap).NotTo(BeNil())
+		Expect(params.Spec.Parameters).To(Equal(map[string]string{"value": "8"}))
+		_, groups, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(groups).To(HaveLen(1))
+		compiled := groups[0].runtime.Plan
+		bound, err := compiled.TargetMap()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(bound.Description).To(Equal(host.Description))
+		Expect(compiled.Info().DeviceIDs).To(ConsistOf("rail0", "rail1"))
+		Expect(groups[0].nv.Devices).To(Equal(inventory.Devices[:1]))
+		Expect(groups[0].runtime.Devices).To(Equal(inventory.Devices[:1]))
+	})
+
 	It("groups only matching apply options and keeps complete selected pairs together", func() {
 		peer := status.device.DeepCopy()
 		peer.Name = "peer"

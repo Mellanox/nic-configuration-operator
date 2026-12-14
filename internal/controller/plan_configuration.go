@@ -268,41 +268,38 @@ func (r *NicDeviceReconciler) resolveConfigurationPlan(ctx context.Context, ref 
 	if err != nil {
 		return nil, err
 	}
-	options, err := configurationPlanOptions(params.Spec)
+	options := configurationPlanOptions(params.Spec)
+	// The producer resolves spec.targetMap and publishes the selected host binding.
+	options.TargetMap, err = planTargetMap(host.TargetMap)
 	if err != nil {
-		return nil, err
-	}
-	encoded, err := json.Marshal(host.TargetMap)
-	if err != nil {
-		return nil, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-	if err := decoder.Decode(&options.TargetMap); err != nil {
-		return nil, fmt.Errorf("decode host target map: %w", err)
+		return nil, fmt.Errorf("decode recorded host target map: %w", err)
 	}
 	return plan.BuildFromInventory(ctx, loaded, inventory, options)
 }
 
-func configurationPlanOptions(spec dmsv1.DMSPlanSpec) (plan.BuildOptions, error) {
-	parameters := make(map[string]any, len(spec.Parameters)+3)
+func configurationPlanOptions(spec dmsv1.DMSPlanSpec) plan.BuildOptions {
+	parameters := make(map[string]any, len(spec.Parameters))
 	for key, value := range spec.Parameters {
-		switch key {
-		case "planes", "overlay", "SP_XGS":
-			return plan.BuildOptions{}, fmt.Errorf("parameter %q must use its explicit field", key)
-		}
 		parameters[key] = value
 	}
-	if spec.Planes != nil {
-		parameters["planes"] = int(*spec.Planes)
+	return plan.BuildOptions{
+		Profile: spec.Profile, Environment: "host-k8s", PlatformType: spec.PlatformType,
+		Parameters: parameters,
 	}
-	if spec.Overlay != "" {
-		parameters["overlay"] = spec.Overlay
+}
+
+func planTargetMap(targetMap dmsv1.TargetMap) (plan.TargetMap, error) {
+	encoded, err := json.Marshal(targetMap)
+	if err != nil {
+		return plan.TargetMap{}, err
 	}
-	if spec.SPXGS != nil {
-		parameters["SP_XGS"] = *spec.SPXGS
+	var result plan.TargetMap
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	if err := decoder.Decode(&result); err != nil {
+		return plan.TargetMap{}, err
 	}
-	return plan.BuildOptions{Profile: spec.Profile, Environment: "host-k8s", PlatformType: spec.PlatformType, Parameters: parameters}, nil
+	return result, nil
 }
 
 // +kubebuilder:rbac:groups=dms.nvidia.com,resources=dmsplanparams,verbs=get
