@@ -21,7 +21,6 @@ import (
 	configurationMocks "github.com/Mellanox/nic-configuration-operator/pkg/configuration/mocks"
 	"github.com/Mellanox/nic-configuration-operator/pkg/consts"
 	maintenanceMocks "github.com/Mellanox/nic-configuration-operator/pkg/maintenance/mocks"
-	spectrumxMocks "github.com/Mellanox/nic-configuration-operator/pkg/spectrumx/mocks"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/stretchr/testify/mock"
@@ -474,64 +473,54 @@ var _ = Describe("DMS plan configuration", func() {
 		Expect(status.rebootRequired).To(BeFalse())
 		Expect(status.device.Annotations[consts.LastAppliedStateAnnotation]).To(Equal("previous-spec"))
 	})
-	It("does not launch another CC endpoint after callback cancellation", func() {
-		callbackCtx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		process := &spectrumxMocks.SpectrumXManager{}
-		process.On("RunDocaSpcXCC", v1alpha1.NicDevicePortSpec{PCI: "0000:03:00.0", RdmaInterface: "roce0"}).Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
-		r.SpectrumXManager = process
-		err := r.startPlanCC(callbackCtx, "rail0", []device.Port{{PCI: "0000:03:00.0", RDMA: "roce0"}, {PCI: "0000:03:00.1", RDMA: "roce1"}})
-		Expect(err).To(MatchError(context.Canceled))
-		process.AssertExpectations(GinkgoT())
-	})
-
-	DescribeTable("preserves existing CC ownership and delegates convergence to Apply", func(running bool, outcome dmsconfiguration.ApplyStatus, failure bool) {
-		inventory.Devices[0].Ports[0].RDMA = "roce0"
-		data, err := os.ReadFile("testdata/dms/blueprint.yaml")
-		Expect(err).NotTo(HaveOccurred())
-		loaded, err := plan.Load([]byte(strings.ReplaceAll(string(data), "link-runtime", "cc")))
+	DescribeTable("delegates CC process and parameter handling to the library", func(outcome dmsconfiguration.ApplyStatus, applyErr error) {
+		nic := &inventory.Devices[0]
+		nic.Ports[0].PFIndex = ptr.To(1)
+		nic.Ports = append(nic.Ports, device.Port{PCI: "0000:03:00.1", PFIndex: ptr.To(0), PhysicalPortIndex: ptr.To(1), RDMA: "roce0"})
+		// Both PFs have CC settings. Only the logical main PF has an RDMA interface.
+		data := strings.NewReplacer(
+			"link-runtime", "cc",
+			"- type: knob\n        path: /nvidia/cc", `- type: service
+        service_name: spcx-cc-late
+        template: cc.service.j2
+      - type: knob
+        path: /nvidia/cc`,
+			"templates: {}", `      - {id: main0, bdf: '0000:03:00.1', device_id: '0x1023', role: ew, rail: 0, plane: 1, port: 2}
+templates: {cc.service.j2: '[Service]'}`,
+		).Replace(blueprint.Data["blueprint.yaml"])
+		loaded, err := plan.Load([]byte(data))
 		Expect(err).NotTo(HaveOccurred())
 		compiled, err := plan.BuildFromInventory(ctx, loaded, inventory, plan.BuildOptions{Environment: "host-k8s"})
 		Expect(err).NotTo(HaveOccurred())
-		group := &planConfigurationGroup{members: map[string]*nicDeviceConfigurationStatus{"rail0": status}, runtime: dmsconfiguration.RuntimeRequest{Plan: compiled, Devices: inventory.Devices[:1]}}
-		process := &spectrumxMocks.SpectrumXManager{}
-		process.On("IsDocaSpcXCCRunning", "roce0").Return(running).Once()
-		r.SpectrumXManager = process
-		applyCalls := 0
-		applyError := errors.New("CC process exited during runtime observation")
-		library.applyRuntime = func(request dmsconfiguration.RuntimeRequest) (dmsconfiguration.Result, error) {
-			applyCalls++
-			Expect(request.Devices).To(Equal(inventory.Devices[:1]))
-			if running {
-				Expect(request.BeforeGroup).To(BeEmpty())
-			} else {
-				Expect(request.BeforeGroup).To(HaveKey("cc"))
-				Expect(request.BeforeGroup["cc"](ctx, "rail0", request.Devices[0].Ports)).To(Succeed())
-			}
-			result := dmsconfiguration.Result{Devices: []dmsconfiguration.DeviceResult{{DeviceID: "rail0", Status: outcome}}}
-			if failure {
-				result.Devices[0].Err = applyError
-				return result, applyError
-			}
-			return result, nil
+		selected := inventory.Devices[:1]
+		targets, err := compiled.RuntimeGroupPorts("cc", selected)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(targets).To(Equal(nic.Ports))
+		group := &planConfigurationGroup{
+			members: map[string]*nicDeviceConfigurationStatus{"rail0": status},
+			runtime: dmsconfiguration.RuntimeRequest{Plan: compiled, Devices: selected},
 		}
-		if !running {
-			process.On("RunDocaSpcXCC", v1alpha1.NicDevicePortSpec{PCI: "0000:03:00.0", RdmaInterface: "roce0"}).Return(nil).Once()
+		calls := 0
+		library.applyRuntime = func(request dmsconfiguration.RuntimeRequest) (dmsconfiguration.Result, error) {
+			calls++
+			Expect(request.Plan).To(BeIdenticalTo(compiled))
+			Expect(request.Devices).To(Equal(selected))
+			Expect(request.BeforeGroup).To(BeEmpty())
+			return dmsconfiguration.Result{Devices: []dmsconfiguration.DeviceResult{{DeviceID: "rail0", Status: outcome, Err: applyErr}}}, applyErr
 		}
 		err = r.applyPlanRuntime(ctx, []*planConfigurationGroup{group})
-		if failure {
-			Expect(err).To(MatchError(ContainSubstring(applyError.Error())))
+		Expect(calls).To(Equal(1))
+		if applyErr != nil {
+			Expect(err).To(MatchError(applyErr))
 			Expect(status.device.Annotations).NotTo(HaveKey(consts.LastAppliedStateAnnotation))
 		} else {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(status.device.Annotations).To(HaveKey(consts.LastAppliedStateAnnotation))
 		}
-		Expect(applyCalls).To(Equal(1))
-		process.AssertExpectations(GinkgoT())
-	}, Entry("restart starts CC at its group boundary", false, dmsconfiguration.Applied, false),
-		Entry("running converged process uses ordinary Apply", true, dmsconfiguration.Unchanged, false),
-		Entry("running process with drift uses ordinary Apply", true, dmsconfiguration.Applied, false),
-		Entry("running process observation failure remains an error", true, dmsconfiguration.Partial, true))
+	},
+		Entry("CC applied", dmsconfiguration.Applied, nil),
+		Entry("CC already converged", dmsconfiguration.Unchanged, nil),
+		Entry("CC process failed", dmsconfiguration.Partial, errors.New("CC process exited during apply")))
 
 	It("uses runtime Apply directly and never treats a separate read-only prerequisite check as a gate", func() {
 		_, groups, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})

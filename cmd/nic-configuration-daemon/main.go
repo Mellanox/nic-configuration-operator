@@ -51,7 +51,6 @@ import (
 	"github.com/Mellanox/nic-configuration-operator/pkg/maintenance"
 	"github.com/Mellanox/nic-configuration-operator/pkg/ncolog"
 	"github.com/Mellanox/nic-configuration-operator/pkg/nvconfig"
-	"github.com/Mellanox/nic-configuration-operator/pkg/spectrumx"
 	"github.com/Mellanox/nic-configuration-operator/pkg/udev"
 )
 
@@ -170,9 +169,10 @@ func main() {
 		os.Exit(1)
 	}
 
-	spectrumXConfigManager := spectrumx.NewSpectrumXConfigManager()
+	ccTerminationChan := make(chan string, 10)
 	planConfiguration, err := dmsconfiguration.NewManager(dmsconfiguration.Options{
 		NativeUsePCIAddress: nvConfigOptions.UsePCIAddress,
+		CCTerminationChan:   ccTerminationChan,
 	})
 	if err != nil {
 		log.Log.Error(err, "initialize DMS configuration library")
@@ -212,7 +212,7 @@ func main() {
 		MaintenanceManager:        maintenanceManager,
 		FirmwareManager:           firmwareManager,
 		EventRecorder:             eventRecorder,
-		SpectrumXManager:          spectrumXConfigManager,
+		CCTerminationChan:         ccTerminationChan,
 		HostUtils:                 hostUtils,
 		UdevManager:               udevManager,
 		ReadInterfaceNames:        device.ReadInterfaceNames,

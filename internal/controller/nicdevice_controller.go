@@ -51,7 +51,6 @@ import (
 	"github.com/Mellanox/nic-configuration-operator/pkg/firmware"
 	"github.com/Mellanox/nic-configuration-operator/pkg/host"
 	"github.com/Mellanox/nic-configuration-operator/pkg/maintenance"
-	"github.com/Mellanox/nic-configuration-operator/pkg/spectrumx"
 	"github.com/Mellanox/nic-configuration-operator/pkg/types"
 	"github.com/Mellanox/nic-configuration-operator/pkg/udev"
 	"github.com/Mellanox/nic-configuration-operator/pkg/utils"
@@ -78,7 +77,7 @@ type NicDeviceReconciler struct {
 	CheckRuntimePrerequisites func(*v1alpha1.NicDevice) error
 	HostUtils                 host.HostUtils
 	MaintenanceManager        maintenance.MaintenanceManager
-	SpectrumXManager          spectrumx.SpectrumXManager
+	CCTerminationChan         <-chan string
 	UdevManager               udev.UdevManager
 	ReadInterfaceNames        func(context.Context, string) (device.InterfaceNames, error)
 
@@ -1027,25 +1026,29 @@ func (r *NicDeviceReconciler) SetupWithManager(mgr ctrl.Manager, watchForMainten
 		},
 	}
 
-	// Bridge CC termination channel (plain Go channel from k8s-free package) into controller events
-	ccTermChan := r.SpectrumXManager.GetCCTerminationChannel()
-	ccEventChan := make(chan event.TypedGenericEvent[*v1alpha1.NicDevice], 10)
-	go func() {
-		for rdmaIface := range ccTermChan {
-			log.Log.Info("CC process terminated, triggering reconcile", "rdma", rdmaIface)
-			ccEventChan <- event.TypedGenericEvent[*v1alpha1.NicDevice]{}
-		}
-	}()
-
 	controller := ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.NicDevice{}).
-		Watches(&v1alpha1.NicDevice{}, nicDeviceEventHandler).
-		WatchesRawSource(source.Channel(ccEventChan, handler.TypedFuncs[*v1alpha1.NicDevice, reconcile.Request]{
-			GenericFunc: func(ctx context.Context, e event.TypedGenericEvent[*v1alpha1.NicDevice], q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
-				log.Log.Info("Enqueuing sync for CC termination event")
-				qHandler(q)
-			},
+		Watches(&v1alpha1.NicDevice{}, nicDeviceEventHandler)
+
+	if r.CCTerminationChan != nil {
+		controller.WatchesRawSource(source.Func(func(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+			go func() {
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case rdma, ok := <-r.CCTerminationChan:
+						if !ok {
+							return
+						}
+						log.FromContext(ctx).Info("CC process terminated, triggering reconcile", "rdma", rdma)
+						qHandler(q)
+					}
+				}
+			}()
+			return nil
 		}))
+	}
 
 	if watchForMaintenance {
 		controller.Watches(&maintenanceoperator.NodeMaintenance{}, maintenance.GetMaintenanceRequestEventHandler(r.NodeName, qHandler))

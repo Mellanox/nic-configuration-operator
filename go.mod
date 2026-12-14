@@ -3,8 +3,8 @@ module github.com/Mellanox/nic-configuration-operator
 go 1.27.0
 
 require (
-	github.com/Mellanox/dms-lib v0.0.0-20261123084337-79e474e6d794
-	github.com/Mellanox/dms-lib/api v0.0.0-20261123084337-79e474e6d794
+	github.com/Mellanox/dms-lib v0.0.0-20261214081451-e44b117cd9ea
+	github.com/Mellanox/dms-lib/api v0.0.0-20261214081451-e44b117cd9ea
 	github.com/Mellanox/maintenance-operator/api v0.4.0
 	github.com/go-logr/logr v1.4.4
 	github.com/onsi/ginkgo/v2 v2.35.0
@@ -91,15 +91,15 @@ require (
 	k8s.io/apiextensions-apiserver v0.37.3 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad // indirect
-	nvidia.com/doca/dms/doSpcx v0.0.0-20261110131521-481261de68cd // indirect
+	nvidia.com/doca/dms/doSpcx v0.0.0-20261214081451-e44b117cd9ea // indirect
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-replace github.com/Mellanox/dms-lib => dms-lib-repository.invalid/dms-blueprints-lib.git/lib v0.0.0-20261123084337-79e474e6d794
+replace github.com/Mellanox/dms-lib => dms-lib-repository.invalid/dms-blueprints-lib.git/lib v0.0.0-20261214081451-e44b117cd9ea
 
-replace github.com/Mellanox/dms-lib/api => dms-lib-repository.invalid/dms-blueprints-lib.git/lib/api v0.0.0-20261123084337-79e474e6d794
+replace github.com/Mellanox/dms-lib/api => dms-lib-repository.invalid/dms-blueprints-lib.git/lib/api v0.0.0-20261214081451-e44b117cd9ea
 
-replace nvidia.com/doca/dms/doSpcx => dms-lib-repository.invalid/dms-blueprints-lib.git/doSpcx v0.0.0-20261123084337-79e474e6d794
+replace nvidia.com/doca/dms/doSpcx => dms-lib-repository.invalid/dms-blueprints-lib.git/doSpcx v0.0.0-20261214081451-e44b117cd9ea

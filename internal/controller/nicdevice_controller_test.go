@@ -41,7 +41,6 @@ import (
 	firmwareMocks "github.com/Mellanox/nic-configuration-operator/pkg/firmware/mocks"
 	hostMocks "github.com/Mellanox/nic-configuration-operator/pkg/host/mocks"
 	maintenanceMocks "github.com/Mellanox/nic-configuration-operator/pkg/maintenance/mocks"
-	spectrumxMocks "github.com/Mellanox/nic-configuration-operator/pkg/spectrumx/mocks"
 	"github.com/Mellanox/nic-configuration-operator/pkg/testutils"
 	"github.com/Mellanox/nic-configuration-operator/pkg/types"
 	"github.com/Mellanox/nic-configuration-operator/pkg/udev"
@@ -59,7 +58,6 @@ var _ = Describe("NicDeviceReconciler", func() {
 		firmwareManager      *firmwareMocks.FirmwareManager
 		maintenanceManager   *maintenanceMocks.MaintenanceManager
 		hostUtils            *hostMocks.HostUtils
-		spectrumXManager     *spectrumxMocks.SpectrumXManager
 		udevManager          *udevMocks.UdevManager
 		interfaceNames       sync.Map
 		ccTerminationChan    chan string
@@ -97,9 +95,7 @@ var _ = Describe("NicDeviceReconciler", func() {
 		firmwareManager = &firmwareMocks.FirmwareManager{}
 		maintenanceManager = &maintenanceMocks.MaintenanceManager{}
 		hostUtils = &hostMocks.HostUtils{}
-		spectrumXManager = &spectrumxMocks.SpectrumXManager{}
 		ccTerminationChan = make(chan string, 10)
-		spectrumXManager.On("GetCCTerminationChannel").Return((<-chan string)(ccTerminationChan))
 		udevManager = &udevMocks.UdevManager{}
 		udevManager.On("ApplyUdevRules", mock.Anything, mock.Anything).Return(nil, false, nil)
 		interfaceNames = sync.Map{}
@@ -114,7 +110,7 @@ var _ = Describe("NicDeviceReconciler", func() {
 			MaintenanceManager:   maintenanceManager,
 			HostUtils:            hostUtils,
 			EventRecorder:        mgr.GetEventRecorderFor("testReconciler"), //nolint:staticcheck // record.EventRecorder; GetEventRecorder uses a different API.
-			SpectrumXManager:     spectrumXManager,
+			CCTerminationChan:    ccTerminationChan,
 			UdevManager:          udevManager,
 			ReadInterfaceNames: func(ctx context.Context, pci string) (device.InterfaceNames, error) {
 				if names, ok := interfaceNames.Load(pci); ok {

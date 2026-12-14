@@ -9,11 +9,9 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 
 	dmsconfiguration "github.com/Mellanox/dms-lib/pkg/configuration"
 	"github.com/Mellanox/dms-lib/pkg/device"
-	"github.com/Mellanox/nic-configuration-operator/api/v1alpha1"
 	"github.com/Mellanox/nic-configuration-operator/pkg/configuration"
 	"github.com/Mellanox/nic-configuration-operator/pkg/consts"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -174,7 +172,7 @@ func (r *NicDeviceReconciler) applyRuntimeConfigurationGroup(ctx context.Context
 	if deferRuntime {
 		return errors.Join(failures...)
 	}
-	result, err := r.applyPlanRuntimeGroup(ctx, group)
+	result, err := r.PlanConfiguration.ApplyRuntimeConfiguration(ctx, group.runtime)
 	failures = append(failures, r.recordPlanResults(ctx, group, result, err, true))
 	return errors.Join(failures...)
 }
@@ -221,57 +219,6 @@ func (r *NicDeviceReconciler) recordPlanResults(ctx context.Context, group *plan
 		failures = append(failures, failure, r.updateConfigInProgressStatusCondition(ctx, status.device, reason, metav1.ConditionFalse, failure.Error()))
 	}
 	return errors.Join(failures...)
-}
-
-// applyPlanRuntimeGroup retains the existing CC process owner and startup order.
-// Apply owns native observation setup and convergence. Only an absent process
-// requires ordered replay and startup at the compiled CC group boundary.
-func (r *NicDeviceReconciler) applyPlanRuntimeGroup(ctx context.Context, group *planConfigurationGroup) (dmsconfiguration.Result, error) {
-	request := group.runtime
-	if request.Plan == nil {
-		return r.PlanConfiguration.ApplyRuntimeConfiguration(ctx, request)
-	}
-	ports, err := request.Plan.RuntimeGroupPorts("cc", request.Devices)
-	if err != nil {
-		return dmsconfiguration.Result{}, err
-	}
-	if len(ports) == 0 {
-		return r.PlanConfiguration.ApplyRuntimeConfiguration(ctx, request)
-	}
-	if r.SpectrumXManager == nil {
-		return dmsconfiguration.Result{}, fmt.Errorf("Spectrum-X CC process manager is not initialized")
-	}
-	running := true
-	for _, port := range ports {
-		if strings.TrimSpace(port.RDMA) == "" {
-			return dmsconfiguration.Result{}, fmt.Errorf("CC target %s has no RDMA interface", port.PCI)
-		}
-		running = running && r.SpectrumXManager.IsDocaSpcXCCRunning(port.RDMA)
-	}
-	if !running {
-		request.BeforeGroup = map[string]dmsconfiguration.RuntimeGroupHook{"cc": r.startPlanCC}
-	}
-	return r.PlanConfiguration.ApplyRuntimeConfiguration(ctx, request)
-}
-
-func (r *NicDeviceReconciler) startPlanCC(ctx context.Context, _ string, ports []device.Port) error {
-	started := map[string]bool{}
-	for _, port := range ports {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if strings.TrimSpace(port.RDMA) == "" {
-			return fmt.Errorf("CC target %s has no RDMA interface", port.PCI)
-		}
-		if started[port.RDMA] {
-			continue
-		}
-		if err := r.SpectrumXManager.RunDocaSpcXCC(v1alpha1.NicDevicePortSpec{PCI: port.PCI, NetworkInterface: port.Netdev, RdmaInterface: port.RDMA}); err != nil {
-			return err
-		}
-		started[port.RDMA] = true
-	}
-	return ctx.Err()
 }
 
 func (r *NicDeviceReconciler) validatePlanConfigureReady(ctx context.Context, groups []*planConfigurationGroup) error {

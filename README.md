@@ -107,8 +107,10 @@ For ordinary templates without `planRef`, omitted non-volatile configuration set
 
 Spectrum-X uses DMSPlanParams and a structured `spcx-blueprint` ConfigMap containing
 `data["blueprint.yaml"]`. Spectrum-X Operator resolves host target bindings; NCO
-uses dms-lib to compile the selected plan and configure the selected ASICs. NCO
-retains maintenance, reboot coordination and its existing CC process lifecycle.
+uses dms-lib to compile the selected plan and configure the selected ASICs. When
+software CC is requested, dms-lib runs one process on each selected NIC's main
+PF and applies CC settings per port. NCO coordinates maintenance and reboots
+and reconciles again when a running CC process exits.
 The obsolete `spectrumXOptimized` section and duplicate NCO planner are removed.
 
 See [shared DMS plan configuration](docs/dms-plan-configuration.md), the

@@ -30,14 +30,15 @@ argument is unnecessary because native discovery belongs to dms-lib. The unused
 `DeviceDiscovery`, `SkippedDeviceReporter` and `IncompleteDeviceReporter`
 interfaces remain unchanged. DPF's constructor call requires a coordinated update;
 this PR does not modify DPF. Firmware operations and generic NV/runtime execution
-use the library; NCO retains Kubernetes selection, ordinary template policy,
-maintenance and existing CC process ownership. Spectrum-X configuration selects
+use the library. NCO retains Kubernetes selection, ordinary template policy
+and maintenance. The DMS configuration manager runs the requested CC process
+and reports exits to the daemon. Spectrum-X configuration selects
 DMSPlanParams through spec.planRef; template.spectrumXOptimized is removed.
 
 The established `github.com/Mellanox/dms-lib` and `/api` import paths are retained
 through versioned replacements to the GitLab `dms-blueprints-lib.git/lib`,
-`lib/api` and `doSpcx` modules. All three replacements pin revision
-`79e474e6d794807e53f5ca72baf1dbe8000bb26b`. Planning imports the Go planner
+`lib/api` and `doSpcx` modules. All three replacements use the same library
+revision, recorded in [go.mod](../go.mod). Planning imports the Go planner
 packages directly; configuration uses the installed `dms-cli`. No separately
 packaged planner process or local module replacement is required.
 

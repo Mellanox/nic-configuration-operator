@@ -207,7 +207,7 @@ func validateConfigurationRequirements(requirements []plan.Requirement) error {
 		case "prepare/post-breakout/service/spcx-boot-policy", "prepare/post-breakout/service/spcx-gpudirect-acs", "configure/preflight/service/lldpd":
 		// Spectrum-X and SR-IOV operators own eSwitch and xplane setup.
 		case "configure/eswitch/package-runtime/eswitch", "configure/xplane/package-runtime/xplane", "configure/xplane/service/spcx-doca-xplane-boot":
-		// NCO retains its existing ordered CC startup and process monitor.
+		// The DMS configuration manager runs the requested CC service on the main PF.
 		case "configure/cc/service/spcx-cc-late", "configure/cc/service/doca_spcx_cc":
 		default:
 			return fmt.Errorf("unsupported external plan requirement %s", key)

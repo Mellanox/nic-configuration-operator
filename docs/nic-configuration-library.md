@@ -151,7 +151,8 @@ func NewConfigurationManager(
 
 The daemon delegates plan-backed and ordinary execution to dms-lib, translating
 ordinary template intent into explicit NV/runtime overrides. NCO retains its
-maintenance, firmware activation, status and CC process lifecycle.
+maintenance, firmware activation and status reporting. The DMS configuration
+manager handles software CC startup and notifies the daemon when a process exits.
 
 The compatibility ConfigurationManager keeps ordinary Force, WithDefault,
 NetworkBay and reset behavior. It no longer compiles or executes Spectrum-X
@@ -290,9 +291,8 @@ planner pipeline, tarball installer or plan cache.
 
 ### pkg/spectrumx/ — CC Process Lifecycle
 
-Generic planning and configuration live in dms-lib. This package retains only
-NCO's existing CC process startup, liveness checks and termination notifications.
-The tarball installer, plan cache and duplicate doSPCX compiler are removed.
+This standalone API remains available for callers that manage CC per RDMA
+interface. The NCO daemon uses the DMS configuration manager for plan-driven CC.
 
 ```go
 type SpectrumXManager interface {
@@ -678,7 +678,10 @@ logs and returned errors. Output is not duplicated in error-level logs.
 
 ### Channel-Based Notifications
 
-The CC process manager (`pkg/spectrumx/`) communicates with controllers via plain Go channels. The controller bridges these to Kubernetes watch events using `source.Channel`.
+The daemon passes a buffered `chan string` to the DMS configuration manager
+through `Options.CCTerminationChan`. The library sends the main PF's RDMA name
+when a running CC process exits. The NicDevice controller watches the channel
+and enqueues its usual node-wide reconciliation.
 
 ---
 
