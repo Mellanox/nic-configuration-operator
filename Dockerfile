@@ -34,6 +34,8 @@ COPY go.sum go.sum
 # and so that source changes don't invalidate our downloaded layer
 RUN --mount=type=cache,target=/go/pkg/mod/ \
     --mount=type=secret,id=netrc,target=/root/.netrc \
+    --mount=type=secret,id=goproxy \
+    if [ -s /run/secrets/goproxy ]; then export GOPROXY="$(cat /run/secrets/goproxy)"; fi && \
     go mod download
 
 # Copy the go source

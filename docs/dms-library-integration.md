@@ -43,10 +43,16 @@ packages directly; configuration uses the installed `dms-cli`. No separately
 packaged planner process or local module replacement is required.
 
 Set the GitLab project's CI/CD variable `DMS_LIB_REPOSITORY` to the private
-Git repository path in `host/group/project.git` form. The STIG build jobs
+Git repository path in `host/group/project.git` form. The GitLab image jobs
 substitute it into the Go module and checksum files in the job checkout.
 The existing `GITLAB_USERNAME` and `GITLAB_TOKEN` need read access to that
 repository. BuildKit receives those credentials through the `netrc` secret.
+
+When the GitLab mirror receives a `network-operator-*` tag, it publishes
+`nic-configuration-operator` and `nic-configuration-operator-daemon`
+under `nvcr.io/nvstaging/mellanox` with that exact tag for Linux amd64 and arm64.
+The tagged checkout supplies the library pins. STIG images retain their separate
+tags and scans. GitHub Fork CI handles main branch pushes only.
 
 For a local build, set the same variable and run
 `sh hack/resolve-dms-lib-repository.sh` in a disposable checkout before running
