@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"testing"
 
+	dmsv1 "github.com/Mellanox/dms-lib/api/v1alpha1"
 	maintenanceoperator "github.com/Mellanox/maintenance-operator/api/v1alpha1"
 	"github.com/Mellanox/nic-configuration-operator/pkg/ncolog"
 	. "github.com/onsi/ginkgo/v2"
@@ -60,6 +61,7 @@ var _ = BeforeSuite(func() {
 		CRDDirectoryPaths: []string{
 			filepath.Join("..", "..", "config", "crd", "bases"),
 			filepath.Join("testdata", "crd"),
+			filepath.Join("testdata", "dms", "crd"),
 		},
 		ErrorIfCRDPathMissing: true,
 
@@ -78,6 +80,7 @@ var _ = BeforeSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(cfg).NotTo(BeNil())
 
+	Expect(dmsv1.AddToScheme(scheme.Scheme)).To(Succeed())
 	err = configurationnetv1alpha1.AddToScheme(scheme.Scheme)
 	Expect(err).NotTo(HaveOccurred())
 

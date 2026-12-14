@@ -1,9 +1,8 @@
 name: Fork CI
 
 on:
+  # The GitLab mirror publishes network-operator-* tags with the private DMS library.
   push:
-    tags:
-      - network-operator-*
     branches:
       - main
 

@@ -95,20 +95,57 @@ resolve-doca-host:
     reports:
       dotenv: doca.env
 
-# Common job template for building STIG images
-.build-stig-image:
+# Both image variants use the same private modules from the tagged checkout.
+.build-image:
   stage: build
-  tags:
-    - os/linux
-    - type/docker
+  image: docker:24
+  tags: [os/linux, type/docker]
   services:
     - docker:24-dind
+  variables:
+    DOCKER_TLS_CERTDIR: /certs
+  before_script:
+    - &prepare-dms |
+      : "${GITLAB_USERNAME:?}" "${GITLAB_TOKEN:?}" "${NVCR_USERNAME:?}" "${NVCR_TOKEN:?}"
+      sh hack/resolve-dms-lib-repository.sh
+      export GOPRIVATE="${DMS_LIB_REPOSITORY%%/*}"
+      dms_netrc=$(mktemp)
+      trap 'rm -f "$dms_netrc"' EXIT
+      printf 'machine %s login %s password %s\n' "$GOPRIVATE" "$GITLAB_USERNAME" "$GITLAB_TOKEN" > "$dms_netrc"
+      printf '%s\n' "$NVCR_TOKEN" | docker login nvcr.io -u "$NVCR_USERNAME" --password-stdin
+
+# Standard Network Operator images retain the release tag on both architectures.
+build-release-image:
+  extends: .build-image
+  needs: []
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^network-operator-.*$/'
+  parallel:
+    matrix:
+      - IMAGE_NAME: nic-configuration-operator
+        DOCKERFILE: Dockerfile
+      - IMAGE_NAME: nic-configuration-operator-daemon
+        DOCKERFILE: Dockerfile.nic-configuration-daemon
+  variables:
+    BASE_IMAGE_DOCA_FULL_RT_HOST: nvcr.io/nvstaging/doca/doca:full-rt-4.0.0049-host-dev
+    BASE_IMAGE_GO_BUILDER: golang:1.27.4-bookworm
+  script:
+    - docker buildx create --driver docker-container --use
+    - |
+      docker buildx build --platform linux/amd64,linux/arm64 --push \
+        --secret id=netrc,src="$dms_netrc" \
+        --secret id=goproxy,env=GOPROXY \
+        --build-arg GOPRIVATE \
+        --build-arg BASE_IMAGE_DOCA_FULL_RT_HOST \
+        --build-arg BASE_IMAGE_GO_BUILDER \
+        --file "$DOCKERFILE" \
+        --tag "$DOCKER_REGISTRY/$IMAGE_NAME:$CI_COMMIT_TAG" .
+
+.build-stig-image:
+  extends: .build-image
   rules:
     - if: '$CI_COMMIT_TAG =~ /^network-operator-.*$/'
     - if: '$CI_COMMIT_BRANCH =~ /^network-operator-.*$/'
-  image: docker:24
-  variables:
-    DOCKER_TLS_CERTDIR: /certs
   before_script:
     # validate variables (including gitlab group scoped variables)
     - |
@@ -131,18 +168,13 @@ resolve-doca-host:
         SSA_CLIENT_ID_PULSE_STIG \
         SSA_CLIENT_SECRET_PULSE_STIG
       do
-        value=$(eval "echo \$$var")
-        echo "Validating variable $var..."
-        if [ -n "$value" ]; then
-          echo "$var=$value"
-        else
+        if [ -z "$(printenv "$var")" ]; then
           echo "ERROR: $var is empty or not set in GitLab repository settings!" >&2
           exit 1
         fi
       done
-    # docker authentication
-    - echo $ARTIFACTORY_TOKEN | docker login $ARTIFACTORY_REGISTRY -u $ARTIFACTORY_USERNAME --password-stdin
-    - echo $NVCR_TOKEN        | docker login $DOCKER_REGISTRY      -u $NVCR_USERNAME        --password-stdin
+    - *prepare-dms
+    - printf '%s\n' "$ARTIFACTORY_TOKEN" | docker login "$ARTIFACTORY_REGISTRY" -u "$ARTIFACTORY_USERNAME" --password-stdin
     # determine docker tag
     - |
       if [ -n "$CI_COMMIT_TAG" ]; then
@@ -181,6 +213,8 @@ build-operator-stig-image-ubuntu:
     - |
       docker build \
         --secret    id=stig_script,src=/tmp/stig-scripts/stig-fixer.sh \
+        --secret id=netrc,src="$dms_netrc" \
+        --build-arg GOPRIVATE \
         --build-arg GOPROXY=$GOPROXY \
         --build-arg UBUNTU_STIG_BASE_IMAGE=$UBUNTU_STIG_BASE_IMAGE \
         --file      Dockerfile.operator.stig-ubuntu \
@@ -205,6 +239,8 @@ build-daemon-stig-image-ubuntu:
     - |
       docker build \
         --secret    id=stig_script,src=/tmp/stig-scripts/stig-fixer.sh \
+        --secret id=netrc,src="$dms_netrc" \
+        --build-arg GOPRIVATE \
         --build-arg GOPROXY=$GOPROXY \
         --build-arg UBUNTU_STIG_BASE_IMAGE=$UBUNTU_STIG_BASE_IMAGE \
         --build-arg DOCA_HOST_URL="$DOCA_HOST_UBUNTU_URL" \
@@ -226,6 +262,8 @@ build-operator-stig-image-rhel:
     # build operator image
     - |
       docker build \
+        --secret id=netrc,src="$dms_netrc" \
+        --build-arg GOPRIVATE \
         --build-arg GOPROXY=$GOPROXY \
         --build-arg RHEL_STIG_BASE_IMAGE=$RHEL_STIG_BASE_IMAGE \
         --build-arg CVE_UPDATES_RHEL="$CVE_UPDATES_RHEL" \
@@ -250,6 +288,8 @@ build-daemon-stig-image-rhel:
     # build daemon image
     - |
       docker build \
+        --secret id=netrc,src="$dms_netrc" \
+        --build-arg GOPRIVATE \
         --build-arg GOPROXY=$GOPROXY \
         --build-arg RHEL_STIG_BASE_IMAGE=$RHEL_STIG_BASE_IMAGE \
         --build-arg DOCA_HOST_URL="$DOCA_HOST_RHEL_URL" \
