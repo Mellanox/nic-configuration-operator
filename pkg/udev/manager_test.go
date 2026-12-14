@@ -806,11 +806,12 @@ var _ = Describe("UdevManager", func() {
 	})
 
 	Describe("generateNetDeviceRules", func() {
-		It("should restrict rules to physical ports and preserve empty or missing attribute compatibility", func() {
+		It("should match physical Ethernet ports and IPoIB netdevs", func() {
 			rules := generateNetDeviceRules("0000:1a:00.0", "eth_nic1")
 			Expect(rules).To(Equal(`SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="p[0-9]*", KERNELS=="0000:1a:00.0", NAME="eth_nic1"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="", KERNELS=="0000:1a:00.0", NAME="eth_nic1"
-SUBSYSTEM=="net", ACTION=="add", TEST!="phys_port_name", KERNELS=="0000:1a:00.0", NAME="eth_nic1"`))
+SUBSYSTEM=="net", ACTION=="add", TEST!="phys_port_name", KERNELS=="0000:1a:00.0", NAME="eth_nic1"
+SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="32", KERNELS=="0000:1a:00.0", NAME="eth_nic1"`))
 		})
 	})
 

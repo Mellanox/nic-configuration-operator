@@ -411,12 +411,17 @@ func substituteTemplatePlaceholders(template string, nicIndex, planeIndex, railI
 // physical ports use phys_port_name values such as p0 and p1, while representors
 // use values such as pf0vf0 and pf0sf0. The empty and missing attribute rules
 // preserve compatibility with devices that do not provide phys_port_name.
+// Before Linux 6.17 every netdev has a phys_port_name file that fails to read
+// with EOPNOTSUPP when unsupported, as on IPoIB, so neither rule above matches.
+// IPoIB is matched by link type (ARPHRD_INFINIBAND); representors are Ethernet.
 func generateNetDeviceRules(pciAddress, deviceName string) string {
 	physicalPortRule := fmt.Sprintf(`SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="p[0-9]*", KERNELS=="%s", NAME="%s"`, pciAddress, deviceName)
 	emptyAttributeRule := fmt.Sprintf(`SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="", KERNELS=="%s", NAME="%s"`, pciAddress, deviceName)
 	missingAttributeRule := fmt.Sprintf(`SUBSYSTEM=="net", ACTION=="add", TEST!="phys_port_name", KERNELS=="%s", NAME="%s"`, pciAddress, deviceName)
 
-	return strings.Join([]string{physicalPortRule, emptyAttributeRule, missingAttributeRule}, "\n")
+	infinibandRule := fmt.Sprintf(`SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="32", KERNELS=="%s", NAME="%s"`, pciAddress, deviceName)
+
+	return strings.Join([]string{physicalPortRule, emptyAttributeRule, missingAttributeRule, infinibandRule}, "\n")
 }
 
 // generateRdmaDeviceRule creates a udev rule for an RDMA device

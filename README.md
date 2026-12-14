@@ -473,21 +473,27 @@ Example generated udev rules for net devices (`/etc/udev/rules.d/10-nic-net-inte
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="p[0-9]*", KERNELS=="0000:1a:00.0", NAME="net_0_0_0"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="", KERNELS=="0000:1a:00.0", NAME="net_0_0_0"
 SUBSYSTEM=="net", ACTION=="add", TEST!="phys_port_name", KERNELS=="0000:1a:00.0", NAME="net_0_0_0"
+SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="32", KERNELS=="0000:1a:00.0", NAME="net_0_0_0"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="p[0-9]*", KERNELS=="0000:1a:00.1", NAME="net_0_1_0"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="", KERNELS=="0000:1a:00.1", NAME="net_0_1_0"
 SUBSYSTEM=="net", ACTION=="add", TEST!="phys_port_name", KERNELS=="0000:1a:00.1", NAME="net_0_1_0"
+SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="32", KERNELS=="0000:1a:00.1", NAME="net_0_1_0"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="p[0-9]*", KERNELS=="0000:3a:00.0", NAME="net_1_0_1"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="", KERNELS=="0000:3a:00.0", NAME="net_1_0_1"
 SUBSYSTEM=="net", ACTION=="add", TEST!="phys_port_name", KERNELS=="0000:3a:00.0", NAME="net_1_0_1"
+SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="32", KERNELS=="0000:3a:00.0", NAME="net_1_0_1"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="p[0-9]*", KERNELS=="0000:3a:00.1", NAME="net_1_1_1"
 SUBSYSTEM=="net", ACTION=="add", ATTR{phys_port_name}=="", KERNELS=="0000:3a:00.1", NAME="net_1_1_1"
 SUBSYSTEM=="net", ACTION=="add", TEST!="phys_port_name", KERNELS=="0000:3a:00.1", NAME="net_1_1_1"
+SUBSYSTEM=="net", ACTION=="add", ATTR{type}=="32", KERNELS=="0000:3a:00.1", NAME="net_1_1_1"
 ```
 
 For each PCI function, the `phys_port_name` match limits naming to physical ports (`p0`,
 `p1`, and so on). The empty-value and `TEST` rules preserve compatibility when the attribute
-is empty or unavailable. VF and SF representors such as `pf0vf0` and `pf0sf0` share the PF's
-parent PCI address but match none of these rules, so they cannot claim the PF's configured name.
+is empty or unavailable. IPoIB netdevs have no port name, but before Linux 6.17 the file still
+exists and reading it fails, so they are matched by link type (`type` 32) instead. VF and SF
+representors such as `pf0vf0` and `pf0sf0` share the PF's parent PCI address but match none of
+these rules, so they cannot claim the PF's configured name.
 
 Example generated udev rules for RDMA devices (`/etc/udev/rules.d/10-nic-rdma-interface-naming.rules`):
 
