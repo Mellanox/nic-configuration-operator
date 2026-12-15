@@ -8,6 +8,7 @@ profiles:
     name: sample
     family: test
     deployable: true
+    requires: {hca_type: ConnectX-8}
     stages:
       prepare: [prepare]
       configure: [runtime]

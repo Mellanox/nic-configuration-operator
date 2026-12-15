@@ -33,9 +33,13 @@ PlanRef string `json:"planRef,omitempty"`
 
 `spectrumXOptimized` (including `enabled: false`) and the old tarball ConfigMap input are obsolete. Use planRef and DMSPlanParams instead. NCO no longer runs the tarball data reconciler or its duplicate plan compilation path. Ordinary templates without a plan reference use the same library execution flow with no compiled plan. NCO preserves omitted-default translation and filters unsupported raw parameters separately on each observed PF before delegating writes. Reset-to-default and ordinary forced NV updates retain narrowly bounded compatibility paths; ordinary runtime still uses the library. The typed `SpectrumXOptimizedSpec`, NCO planner API and tarball installation API are removed. External Go consumers, including DPF, require coordinated migration to dms-lib; this change does not edit those repositories.
 
-Set blueprint parameters under `DMSPlanParams.spec.parameters` as strings. For example, use `planes: "2"`, `overlay: "none"`, and `SP_XGS: "false"` when the blueprint declares those values. The previous top-level `planes`, `overlay`, and `spxgs` fields are removed. A supplied `spec.targetMap` uses the blueprint target-map format. If it is omitted, the library selects the unique authored map that matches the discovered inventory and optional `platformType`.
+Set blueprint parameters under `DMSPlanParams.spec.parameters` as strings. For example, use `planes: "2"`, `overlay: "none"`, and `SP_XGS: "false"` when the blueprint declares those values. The previous top-level `planes`, `overlay`, and `spxgs` fields are removed.
 
-The Spectrum-X Operator resolves the optional target-map intent and records the selected binding in `status.targetMapByHost`. NCO compiles from that published host binding, the spec parameters and live inventory.
+An explicit `spec.targetMap` takes precedence. Otherwise, the library uses the unique blueprint map matching the inventory and optional `platformType`. Multiple matches are an error.
+
+If no map matches, the library filters ASICs by the profile's `requires.hca_type` and assigns one east-west rail per ASIC. Rail numbering starts at zero and follows ascending PCI address order using function `.0`. Set `platformType` if the platform is ambiguous. Supply `spec.targetMap` if cabling differs from PCI order or only some eligible NICs carry east-west traffic.
+
+The Spectrum-X Operator publishes the resolved binding in `status.targetMapByHost`. NCO compiles from that binding, the spec parameters and live inventory. If the binding is invalid, NCO retries reconciliation until a valid binding is available.
 
 The daemon reads DMSPlanParams and the blueprint directly, without a mandatory watch on the optional CRD. Successful plan reconciliation uses the existing 20-minute configuration drift check; reference errors use the existing controller retry behavior. A binding must match the current node UID, plan generation, exact blueprint digest and own-host Resolved condition. Aggregate failure for another host does not block a valid own-host binding. No new device freshness condition is introduced.
 

@@ -119,6 +119,35 @@ var _ = Describe("DMS plan configuration", func() {
 		_, err = groups[0].runtime.Plan.Requirements(groups[0].runtime.Devices)
 		Expect(err).NotTo(HaveOccurred())
 	})
+	It("uses the published PCI rail order when no blueprint map matches", func() {
+		// Moving the second NIC ahead of the first invalidates the published map.
+		inventory.Devices[1].Ports[0].PCI = "0000:01:00.0"
+		_, _, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
+		Expect(err).To(MatchError(plan.ErrInvalidPlan))
+
+		loaded, err := plan.Load([]byte(blueprint.Data["blueprint.yaml"]))
+		Expect(err).NotTo(HaveOccurred())
+		resolved, err := plan.ResolveTargetMap(ctx, loaded, inventory.Devices, configurationPlanOptions(params.Spec))
+		Expect(err).NotTo(HaveOccurred())
+		data, err := json.Marshal(resolved)
+		Expect(err).NotTo(HaveOccurred())
+		host := params.Status.TargetMapByHost[node.Name]
+		host.TargetMap = dmsv1.TargetMap{}
+		Expect(json.Unmarshal(data, &host.TargetMap)).To(Succeed())
+		params.Status.TargetMapByHost[node.Name] = host
+		Expect(c.Status().Update(ctx, params)).To(Succeed())
+
+		_, groups, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(groups).To(HaveLen(1))
+		bound, err := groups[0].runtime.Plan.TargetMap()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(bound.PreBreakout).NotTo(BeNil())
+		Expect(bound.PreBreakout.Targets).To(HaveLen(2))
+		Expect(bound.PreBreakout.Targets[1].BDF).To(Equal(status.device.Status.Ports[0].PCI))
+		Expect(bound.PreBreakout.Targets[1].Rail).To(HaveValue(Equal(1)))
+		Expect(groups[0].runtime.Devices).To(Equal(inventory.Devices[:1]))
+	})
 	It("keeps plan-backed runtime blocked by the existing carrier prerequisite", func() {
 		_, groups, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
 		Expect(err).NotTo(HaveOccurred())
