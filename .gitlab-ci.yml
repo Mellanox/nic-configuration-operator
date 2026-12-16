@@ -83,7 +83,8 @@ variables:  # additional variables are defined at the gitlab group scope
   # Pin the DOCA series per release branch; the resolver selects its latest patch.
   DOCA_SERIES: "3.5"
   GOV_READY_POLICY_FILE_PATH: pulse-scan-policies/prodsec_approved_govready_release_policy.json
-  CVE_UPDATES_RHEL: "openssl openssl-libs python3 python3-libs python3-urllib3 glib2 util-linux libnghttp2 vim-minimal libarchive libcurl-minimal curl-minimal sqlite-libs libxml2 gzip unbound-libs expat python3-idna attr libattr dbus-broker coreutils-single"
+  CVE_UPDATES_RHEL: "openssl openssl-libs python3 python3-libs python3-urllib3 glib2 util-linux libnghttp2 vim-minimal libarchive libcurl-minimal curl-minimal sqlite-libs libxml2 gzip unbound-libs expat python3-idna attr libattr dbus-broker coreutils-single krb5-libs glibc glibc-common glibc-minimal-langpack libgcc libgomp libstdc++ python3-rpm rpm-build-libs rpm-libs rpm-sign-libs"
+  CVE_UPDATES_UBUNTU: "libpcre2-8-0 libbrotli1 apt libapt-pkg6.0t64 libc6 libc-bin perl-base"
 
 resolve-doca-host:
   stage: resolve
@@ -267,6 +268,7 @@ build-operator-stig-image-ubuntu:
         --secret    id=stig_script,src=/tmp/stig-scripts/stig-fixer.sh \
         --build-arg GOPROXY=$GOPROXY \
         --build-arg UBUNTU_STIG_BASE_IMAGE=$UBUNTU_STIG_BASE_IMAGE \
+        --build-arg CVE_UPDATES_UBUNTU="$CVE_UPDATES_UBUNTU" \
         --file      Dockerfile.operator.stig-ubuntu \
         --tag       $DOCKER_REGISTRY/$OPERATOR_IMAGE_NAME:$DOCKER_TAG-ubuntu \
         .
@@ -291,6 +293,7 @@ build-daemon-stig-image-ubuntu:
         --secret    id=stig_script,src=/tmp/stig-scripts/stig-fixer.sh \
         --build-arg GOPROXY=$GOPROXY \
         --build-arg UBUNTU_STIG_BASE_IMAGE=$UBUNTU_STIG_BASE_IMAGE \
+        --build-arg CVE_UPDATES_UBUNTU="$CVE_UPDATES_UBUNTU" \
         --build-arg DOCA_HOST_URL="$DOCA_HOST_UBUNTU_URL" \
         --build-arg DOCA_DMS_URL="${DOCA_DMS_URL_26_7:?DOCA_DMS_URL_26_7 is required}" \
         --build-arg DOCA_DMS_SHA256_AMD64="$DOCA_DMS_SHA256_AMD64" \
