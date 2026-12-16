@@ -70,7 +70,7 @@ spec:
             {{- end }}
             {{- if .Values.certConfig }}
             - name: FIRMWARE_IMAGE_CA_FILE
-              value: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem
+              value: /var/run/nic-firmware-ca/tls-ca-bundle.pem
             {{- end }}
             {{- if .Values.configDaemon.env }}
             {{- toYaml .Values.configDaemon.env | nindent 12 }}
@@ -89,7 +89,7 @@ spec:
             {{- end }}
             {{- if .Values.certConfig }}
             - name: trusted-ca
-              mountPath: /etc/pki/ca-trust/extracted/pem
+              mountPath: /var/run/nic-firmware-ca
               readOnly: true
             {{- end }}
             - name: sys
