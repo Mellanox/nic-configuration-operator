@@ -130,7 +130,9 @@ build-release-image:
     BASE_IMAGE_DOCA_FULL_RT_HOST: nvcr.io/nvstaging/doca/doca:full-rt-4.0.0049-host-dev
     BASE_IMAGE_GO_BUILDER: golang:1.27.4-bookworm
   script:
-    - docker buildx create --driver docker-container --use
+    # Buildx needs a named context for the TLS credentials supplied by Docker-in-Docker.
+    - docker context create dind
+    - docker buildx create --driver docker-container --use dind
     - |
       docker buildx build --platform linux/amd64,linux/arm64 --push \
         --secret id=netrc,src="$dms_netrc" \
