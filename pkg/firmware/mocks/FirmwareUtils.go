@@ -219,3 +219,21 @@ func NewFirmwareUtils(t interface {
 
 	return mock
 }
+
+// VerifyImageBootable provides a mock function with given fields: firmwareBinaryPath
+func (_m *FirmwareUtils) VerifyImageBootable(firmwareBinaryPath string) error {
+	ret := _m.Called(firmwareBinaryPath)
+
+	if len(ret) == 0 {
+		panic("no return value specified for VerifyImageBootable")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(string) error); ok {
+		r0 = rf(firmwareBinaryPath)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
