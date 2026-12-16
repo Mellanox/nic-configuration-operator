@@ -1,5 +1,5 @@
 /*
-2026 NVIDIA CORPORATION & AFFILIATES
+Copyright 2026 NVIDIA CORPORATION & AFFILIATES
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
 You may obtain a copy of the License at
@@ -108,4 +108,14 @@ func AddNodeScopedCacheObjects(
 	if nodeMaintenanceByObject.Namespaces != nil || nodeMaintenanceByObject.Field != nil {
 		byObject[&maintenanceoperator.NodeMaintenance{}] = nodeMaintenanceByObject
 	}
+}
+
+// DaemonCacheByObject returns the informer cache options for nic-configuration-daemon.
+func DaemonCacheByObject(
+	namespace, nodeName string,
+	scopeNicDevices, scopeNodeMaintenances bool,
+) map[client.Object]cache.ByObject {
+	byObject := make(map[client.Object]cache.ByObject)
+	AddNodeScopedCacheObjects(byObject, namespace, nodeName, scopeNicDevices, scopeNodeMaintenances)
+	return byObject
 }
