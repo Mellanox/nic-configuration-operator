@@ -26,6 +26,13 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
+// Keep the identity of the inputs with the compiled plan. A later API read
+// could describe a newer revision than the one applied to the device.
+type resolvedConfigurationPlan struct {
+	compiled *plan.Plan
+	revision string
+}
+
 type planConfigurationGroup struct {
 	members map[string]*nicDeviceConfigurationStatus
 	nv      dmsconfiguration.NVConfigRequest
@@ -54,28 +61,30 @@ func (r *NicDeviceReconciler) preparePlanConfigurations(ctx context.Context, sta
 	if !inventory.Complete {
 		return nil, nil, fmt.Errorf("device inventory is incomplete")
 	}
-	plans := map[types.NamespacedName]*plan.Plan{}
+	plans := map[types.NamespacedName]resolvedConfigurationPlan{}
 	groups := []*planConfigurationGroup{}
 	byOptions := map[string]*planConfigurationGroup{}
 	claimed := map[string]bool{}
 	for _, status := range selected {
 		spec := status.device.Spec.Configuration
 		ref := types.NamespacedName{}
-		var compiled *plan.Plan
+		var resolved resolvedConfigurationPlan
 		if spec.PlanRef != "" {
 			if r.APIReader == nil {
 				return nil, nil, fmt.Errorf("DMS plan API reader is not initialized")
 			}
 			ref = types.NamespacedName{Namespace: status.device.Namespace, Name: spec.PlanRef}
-			compiled = plans[ref]
-			if compiled == nil {
-				compiled, err = r.resolveConfigurationPlan(ctx, ref, inventory)
+			resolved = plans[ref]
+			if resolved.compiled == nil {
+				resolved, err = r.resolveConfigurationPlan(ctx, ref, inventory)
 				if err != nil {
 					return nil, nil, err
 				}
-				plans[ref] = compiled
+				plans[ref] = resolved
 			}
 		}
+		compiled := resolved.compiled
+		status.planRevision = resolved.revision
 		observed, err := selectedPlanDevice(status.device, inventory)
 		if err != nil {
 			return nil, nil, err
@@ -239,40 +248,47 @@ func selectedPlanDevice(nic *v1alpha1.NicDevice, inventory device.Inventory) (de
 
 // resolveConfigurationPlan checks the referenced Kubernetes input identity, not
 // a new device readiness condition. The library owns inventory interpretation.
-func (r *NicDeviceReconciler) resolveConfigurationPlan(ctx context.Context, ref types.NamespacedName, inventory device.Inventory) (*plan.Plan, error) {
+func (r *NicDeviceReconciler) resolveConfigurationPlan(ctx context.Context, ref types.NamespacedName, inventory device.Inventory) (resolvedConfigurationPlan, error) {
 	params := &dmsv1.DMSPlanParams{}
 	if err := r.APIReader.Get(ctx, ref, params); err != nil {
-		return nil, fmt.Errorf("read DMSPlanParams %s: %w", ref, err)
+		return resolvedConfigurationPlan{}, fmt.Errorf("read DMSPlanParams %s: %w", ref, err)
 	}
 	node := &corev1.Node{}
 	if err := r.APIReader.Get(ctx, types.NamespacedName{Name: r.NodeName}, node); err != nil {
-		return nil, err
+		return resolvedConfigurationPlan{}, err
 	}
 	if !node.DeletionTimestamp.IsZero() || !labels.SelectorFromSet(params.Spec.NodeSelector).Matches(labels.Set(node.Labels)) {
-		return nil, fmt.Errorf("DMSPlanParams %s does not select node %s", ref, r.NodeName)
+		return resolvedConfigurationPlan{}, fmt.Errorf("DMSPlanParams %s does not select node %s", ref, r.NodeName)
 	}
 	blueprint := &corev1.ConfigMap{}
 	if err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: ref.Namespace, Name: params.Spec.BlueprintRef}, blueprint); err != nil {
-		return nil, err
+		return resolvedConfigurationPlan{}, err
 	}
 	data := []byte(blueprint.Data["blueprint.yaml"])
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	host, found := params.Status.TargetMapByHost[r.NodeName]
 	condition := meta.FindStatusCondition(host.Conditions, "Resolved")
 	if !found || host.NodeUID != node.UID || host.ObservedGeneration != params.Generation || host.BlueprintDigest != digest || host.InventoryStage == "" || condition == nil || condition.Status != metav1.ConditionTrue || condition.ObservedGeneration != params.Generation {
-		return nil, fmt.Errorf("DMSPlanParams %s has no current resolved binding for node %s", ref, r.NodeName)
+		return resolvedConfigurationPlan{}, fmt.Errorf("DMSPlanParams %s has no current resolved binding for node %s", ref, r.NodeName)
 	}
 	loaded, err := plan.Load(data)
 	if err != nil {
-		return nil, err
+		return resolvedConfigurationPlan{}, err
 	}
 	options := configurationPlanOptions(params.Spec)
 	// The producer resolves spec.targetMap and publishes the selected host binding.
 	options.TargetMap, err = planTargetMap(host.TargetMap)
 	if err != nil {
-		return nil, fmt.Errorf("decode recorded host target map: %w", err)
+		return resolvedConfigurationPlan{}, fmt.Errorf("decode recorded host target map: %w", err)
 	}
-	return plan.BuildFromInventory(ctx, loaded, inventory, options)
+	compiled, err := plan.BuildFromInventory(ctx, loaded, inventory, options)
+	if err != nil {
+		return resolvedConfigurationPlan{}, err
+	}
+	return resolvedConfigurationPlan{
+		compiled: compiled,
+		revision: fmt.Sprintf("%s:%d:%s", params.UID, params.Generation, digest),
+	}, nil
 }
 
 func configurationPlanOptions(spec dmsv1.DMSPlanSpec) plan.BuildOptions {

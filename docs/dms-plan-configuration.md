@@ -39,6 +39,26 @@ The Spectrum-X Operator resolves the optional target-map intent and records the 
 
 The daemon reads DMSPlanParams and the blueprint directly, without a mandatory watch on the optional CRD. Successful plan reconciliation uses the existing 20-minute configuration drift check; reference errors use the existing controller retry behavior. A binding must match the current node UID, plan generation, exact blueprint digest and own-host Resolved condition. Aggregate failure for another host does not block a valid own-host binding. No new device freshness condition is introduced.
 
+## Applied plan revision
+
+After a successful plan-backed runtime apply, the daemon writes the
+`configuration.net.nvidia.com/applied-plan-revision` annotation on each
+successful `NicDevice`. Its value is
+`<DMSPlanParams UID>:<generation>:<SHA-256 of blueprint.yaml>`. The digest
+uses lowercase hexadecimal and the exact bytes compiled for this pass.
+A later change to the same plan name or ConfigMap requires another successful
+apply before the revision matches. The existing drift check can take up to
+20 minutes to start that pass.
+
+Check the revision together with the device's current-generation
+`ConfigUpdateInProgress` condition and the plan's resolved bindings.
+A partial or failed apply does not acknowledge the new revision. The
+revision is separate from the `lastAppliedState` spec snapshot used for
+reboot decisions. Pre-reboot cleanup and successful non-plan configuration
+clear the annotation.
+
+## Applying configuration
+
 Full inventory is used for compilation, while requests contain only selected ASICs. NCO translates its template into raw NV overrides and per-PCI runtime intent. Raw overrides win and retain indexed/future-PF names. Omitted optimization fields do not reset authored plan values; explicitly disabled fields preserve their default-restoration meaning. The library owns plan interpretation, Network Bay applicability and native operations. Invalid coupled subsets fail validation before writes.
 
 Existing maintenance, reboot, uptime guards and status reporting remain in the controller. Partial apply errors preserve reboot requirements. A successful opt-in firmware reset ends the pass before runtime uses old bindings. Native prerequisite and unsupported runtime errors remain visible. In particular, generic TrafficClass does not invent a native control index for HWPLB; authored TC mappings retain their explicit indices.
