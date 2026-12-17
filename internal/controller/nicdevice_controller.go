@@ -90,6 +90,7 @@ type NicDeviceReconciler struct {
 type nicDeviceConfigurationStatuses []*nicDeviceConfigurationStatus
 
 type nicDeviceConfigurationStatus struct {
+	planRevision                 string
 	device                       *v1alpha1.NicDevice
 	firmwareValidationSuccessful bool
 	requestedFirmwareVersion     string
@@ -585,6 +586,12 @@ func (r *NicDeviceReconciler) recordRuntimeResult(ctx context.Context, status *n
 		status.device.SetAnnotations(make(map[string]string))
 	}
 	status.device.Annotations[consts.LastAppliedStateAnnotation] = string(specJson)
+	// Keep the revision separate from the spec snapshot used by runtimeSpecReboot.
+	if status.planRevision != "" && len(status.unsupportedNvParams) == 0 && !status.rebootRequired {
+		status.device.Annotations[consts.AppliedPlanRevisionAnnotation] = status.planRevision
+	} else {
+		delete(status.device.Annotations, consts.AppliedPlanRevisionAnnotation)
+	}
 	err = r.Update(ctx, status.device)
 	if err != nil {
 		return err
@@ -660,15 +667,17 @@ func (r *NicDeviceReconciler) handleReboot(ctx context.Context, statuses nicDevi
 	return ctrl.Result{}, nil
 }
 
-// stripLastAppliedStateAnnotation deletes the consts.LastAppliedStateAnnotation from device
-// returns error if annotation update failed
+// Clear both applied-state annotations before reboot.
 func (r *NicDeviceReconciler) stripLastAppliedStateAnnotation(ctx context.Context, status *nicDeviceConfigurationStatus) error {
 	annotations := status.device.GetAnnotations()
-	if _, found := annotations[consts.LastAppliedStateAnnotation]; !found {
+	_, hasSpec := annotations[consts.LastAppliedStateAnnotation]
+	_, hasPlan := annotations[consts.AppliedPlanRevisionAnnotation]
+	if !hasSpec && !hasPlan {
 		return nil
 	}
 
 	delete(annotations, consts.LastAppliedStateAnnotation)
+	delete(annotations, consts.AppliedPlanRevisionAnnotation)
 	status.device.SetAnnotations(annotations)
 	return r.Update(ctx, status.device)
 }

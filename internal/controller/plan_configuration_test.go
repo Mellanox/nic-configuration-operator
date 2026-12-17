@@ -119,6 +119,79 @@ var _ = Describe("DMS plan configuration", func() {
 		_, err = groups[0].runtime.Plan.Requirements(groups[0].runtime.Devices)
 		Expect(err).NotTo(HaveOccurred())
 	})
+	It("records the compiled revision only after successful runtime apply without changing the reboot snapshot", func() {
+		prepare := func() []*planConfigurationGroup {
+			_, groups, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
+			Expect(err).NotTo(HaveOccurred())
+			return groups
+		}
+		readDevice := func() *v1alpha1.NicDevice {
+			dev := &v1alpha1.NicDevice{}
+			Expect(c.Get(ctx, client.ObjectKeyFromObject(status.device), dev)).To(Succeed())
+			return dev
+		}
+		revision := func() string {
+			return fmt.Sprintf("%s:%d:%s", params.UID, params.Generation, params.Status.TargetMapByHost[node.Name].BlueprintDigest)
+		}
+		library.applyRuntime = func(dmsconfiguration.RuntimeRequest) (dmsconfiguration.Result, error) {
+			return dmsconfiguration.Result{Devices: []dmsconfiguration.DeviceResult{{DeviceID: "rail0", Status: dmsconfiguration.Unchanged}}}, nil
+		}
+		initial := prepare()
+		first := revision()
+		Expect(readDevice().Annotations).NotTo(HaveKey(consts.AppliedPlanRevisionAnnotation))
+
+		// Advance the plan after compilation. The original apply must not acknowledge the new generation.
+		params.Spec.Parameters = map[string]string{"value": "9"}
+		Expect(c.Update(ctx, params)).To(Succeed())
+		host := params.Status.TargetMapByHost[node.Name]
+		host.ObservedGeneration = params.Generation
+		host.Conditions[0].ObservedGeneration = params.Generation
+		params.Status.TargetMapByHost[node.Name] = host
+		Expect(c.Status().Update(ctx, params)).To(Succeed())
+		Expect(revision()).NotTo(Equal(first))
+		Expect(r.applyPlanRuntime(ctx, initial)).To(Succeed())
+		applied := readDevice()
+		Expect(applied.Annotations).To(HaveKeyWithValue(consts.AppliedPlanRevisionAnnotation, first))
+
+		second := prepare()
+		Expect(readDevice().Annotations).To(HaveKeyWithValue(consts.AppliedPlanRevisionAnnotation, first))
+		Expect(r.applyPlanRuntime(ctx, second)).To(Succeed())
+		current := readDevice()
+		Expect(current.Annotations).To(HaveKeyWithValue(consts.AppliedPlanRevisionAnnotation, revision()))
+		Expect(current.Annotations[consts.LastAppliedStateAnnotation]).To(Equal(applied.Annotations[consts.LastAppliedStateAnnotation]))
+		Expect(current.Generation).To(Equal(applied.Generation))
+		Expect(status.rebootRequired).To(BeFalse())
+
+		// A ConfigMap-only change leaves the plan generation untouched.
+		blueprint.Data["blueprint.yaml"] += "\n# revised\n"
+		Expect(c.Update(ctx, blueprint)).To(Succeed())
+		host.BlueprintDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(blueprint.Data["blueprint.yaml"])))
+		params.Status.TargetMapByHost[node.Name] = host
+		Expect(c.Status().Update(ctx, params)).To(Succeed())
+		updated := prepare()
+		Expect(r.applyPlanRuntime(ctx, updated)).To(Succeed())
+		Expect(readDevice().Annotations).To(HaveKeyWithValue(consts.AppliedPlanRevisionAnnotation, revision()))
+		Expect(status.rebootRequired).To(BeFalse())
+		Expect(r.stripLastAppliedStateAnnotation(ctx, status)).To(Succeed())
+		Expect(readDevice().Annotations).NotTo(HaveKey(consts.AppliedPlanRevisionAnnotation))
+	})
+
+	It("does not acknowledge partial or failed plan application", func() {
+		_, groups, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
+		Expect(err).NotTo(HaveOccurred())
+		library.applyRuntime = func(dmsconfiguration.RuntimeRequest) (dmsconfiguration.Result, error) {
+			return dmsconfiguration.Result{Devices: []dmsconfiguration.DeviceResult{{DeviceID: "rail0", Status: dmsconfiguration.Failed, Err: errors.New("runtime failed")}}}, nil
+		}
+		Expect(r.applyPlanRuntime(ctx, groups)).To(MatchError(ContainSubstring("runtime failed")))
+		Expect(status.device.Annotations).NotTo(HaveKey(consts.AppliedPlanRevisionAnnotation))
+		status.unsupportedNvParams = []string{"unsupported"}
+		library.applyRuntime = func(dmsconfiguration.RuntimeRequest) (dmsconfiguration.Result, error) {
+			return dmsconfiguration.Result{Devices: []dmsconfiguration.DeviceResult{{DeviceID: "rail0", Status: dmsconfiguration.Applied}}}, nil
+		}
+		Expect(r.applyPlanRuntime(ctx, groups)).To(Succeed())
+		Expect(status.device.Annotations).NotTo(HaveKey(consts.AppliedPlanRevisionAnnotation))
+	})
+
 	It("keeps plan-backed runtime blocked by the existing carrier prerequisite", func() {
 		_, groups, err := r.preparePlanConfigurations(ctx, nicDeviceConfigurationStatuses{status})
 		Expect(err).NotTo(HaveOccurred())
@@ -271,6 +344,7 @@ var _ = Describe("DMS plan configuration", func() {
 			status.device.Spec.Configuration.Template.NetworkBay = &v1alpha1.NetworkBaySpec{Conf: "conf3"}
 		}
 		peer := status.device.DeepCopy()
+		peer.Annotations = map[string]string{consts.AppliedPlanRevisionAnnotation: "previous-plan"}
 		peer.ResourceVersion, peer.UID = "", ""
 		peer.Name = "peer"
 		Expect(c.Create(ctx, peer)).To(Succeed())
@@ -308,6 +382,7 @@ var _ = Describe("DMS plan configuration", func() {
 			return dmsconfiguration.Result{Devices: []dmsconfiguration.DeviceResult{row}}, row.Err
 		}
 		err = r.applyPlanRuntime(ctx, groups)
+		Expect(peer.Annotations).NotTo(HaveKey(consts.AppliedPlanRevisionAnnotation))
 		switch failure {
 		case "carrier":
 			Expect(err).To(MatchError(ContainSubstring("NO-CARRIER")))
@@ -448,6 +523,8 @@ var _ = Describe("DMS plan configuration", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(groups).To(HaveLen(1))
 		Expect(groups[0].nv.Devices).To(HaveLen(2))
+		Expect(statuses[0].planRevision).NotTo(BeEmpty())
+		Expect(statuses[1].planRevision).To(Equal(statuses[0].planRevision))
 		Expect(groups[0].options.Force).To(BeTrue())
 		Expect(groups[0].options.WithDefault).To(BeFalse())
 		peer.Spec.Configuration.Template.Force = false
@@ -471,6 +548,7 @@ var _ = Describe("DMS plan configuration", func() {
 		result, err := r.reconcileConfiguration(ctx, nicDeviceConfigurationStatuses{status})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(result.RequeueAfter).To(Equal(20 * time.Minute))
+		Expect(status.device.Annotations).To(HaveKey(consts.AppliedPlanRevisionAnnotation))
 		Expect(status.rebootRequired).To(BeFalse())
 		maintenance.AssertExpectations(GinkgoT())
 	})
@@ -493,6 +571,7 @@ var _ = Describe("DMS plan configuration", func() {
 		result, err := r.reconcileConfiguration(ctx, nicDeviceConfigurationStatuses{status})
 		Expect(err).NotTo(HaveOccurred())
 		Expect(result.RequeueAfter).To(Equal(shortRequeueTime))
+		Expect(status.device.Annotations).NotTo(HaveKey(consts.AppliedPlanRevisionAnnotation))
 		maintenance.AssertExpectations(GinkgoT())
 		manager.AssertExpectations(GinkgoT())
 	})

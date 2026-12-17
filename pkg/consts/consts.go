@@ -74,6 +74,8 @@ const (
 	NetClass = 0x02
 
 	LastAppliedStateAnnotation = "lastAppliedState"
+	// AppliedPlanRevisionAnnotation identifies the compiled DMS inputs applied to a NicDevice.
+	AppliedPlanRevisionAnnotation = "configuration.net.nvidia.com/applied-plan-revision"
 
 	NvParamFalse              = "0"
 	NvParamTrue               = "1"
