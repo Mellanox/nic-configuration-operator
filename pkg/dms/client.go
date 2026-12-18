@@ -70,6 +70,7 @@ type DMSClient interface {
 
 // dmsClient implements the DMSClient interface
 type dmsClient struct {
+	usePCIAddress bool
 	deviceMutex   sync.RWMutex
 	device        v1alpha1.NicDeviceStatus
 	targetPCI     string
@@ -107,9 +108,9 @@ func (i *dmsClient) deviceSnapshot() v1alpha1.NicDeviceStatus {
 	return *i.device.DeepCopy()
 }
 
-// gnmiTarget prefers the first port's discovered fwctl device, keeping PCI as a fallback.
+// gnmiTarget honors explicit PCI selection; otherwise it prefers the first port's fwctl device.
 func (i *dmsClient) gnmiTarget(device v1alpha1.NicDeviceStatus) string {
-	if len(device.Ports) > 0 && device.Ports[0].FwctlDevice != "" {
+	if !i.usePCIAddress && len(device.Ports) > 0 && device.Ports[0].FwctlDevice != "" {
 		// dmsc can route an absolute path before the subcommand to the XPath CLI.
 		return strings.TrimPrefix(device.Ports[0].FwctlDevice, "/dev/fwctl/")
 	}

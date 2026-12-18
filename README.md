@@ -441,7 +441,9 @@ Supported flags:
   `mlxconfig` command issued by the daemon, even when a fwctl device was discovered.
   This includes queries and array expansion, single-parameter and batch writes, NVConfig reset,
   and system-configuration read/set/validation. Unset or `false` retains fwctl
-  preference with PCI selection when no fwctl device exists. Invalid explicit boolean
+  preference with PCI selection when no fwctl device exists. The same setting selects
+  PCI targets for DMS gNMI Get/Set requests, including batched operations; unset or
+  `false` retains the existing DMS fwctl preference. Invalid explicit boolean
   values stop startup. PCI mode requires a nonempty PCI address and never retries
   through fwctl after failure. Discovery continues to report the actual fwctl device.
 
@@ -464,9 +466,8 @@ configDaemon:
       value: "true"
 ```
 
-This option controls direct NCO `mlxconfig` targets. DMS operations retain their own
-targeting; the option does not disable all fwctl use by DMS, devlink, mlxreg or other
-processes. PCI-address access under concurrent devlink discovery and its latency must
+This option controls direct NCO `mlxconfig` targets and DMS gNMI Get/Set targets.
+It does not disable all fwctl use by DMS, devlink, mlxreg or other processes. PCI-address access under concurrent devlink discovery and its latency must
 be qualified on the affected hardware before treating it as a verified workaround.
 PCI-address queries can be substantially slower and may serialize across PFs and NICs,
 delaying validation and maintenance release. Measure full-node convergence against the
