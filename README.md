@@ -389,6 +389,18 @@ During device discovery, the daemon queries firmware version and PSID with `flin
 
 PCI VPD metadata is optional during discovery. NICs with missing, unreadable, or invalid VPD still get a `NicDevice` CR with unavailable `status.serialNumber`, `status.partNumber`, and `status.modelName` fields set to empty strings. Available fields are retained, including metadata read from another PCI function of the same NIC. This applies regardless of `SKIP_DEVICE_ON_DISCOVERY_ERROR`. Without a VPD model name, `status.superNIC` is `false`. Select these NICs by node, NIC type, or PCI address rather than unavailable serial/part numbers. ConnectX-9 Network Bay pairing and Network Bay templates require a nonempty serial number.
 
+### RShim startup
+
+The daemon entrypoint reuses an existing `rshim` process visible in the host PID
+namespace. It starts `rshim` only when no such process exists, and stops startup
+if the process check fails. No additional configuration is needed.
+
+The standard DaemonSet uses `hostPID: true` and mounts host `/dev`, allowing the
+pod to use `/dev/rshim<N>` interfaces provided by a host-managed daemon for
+BlueField operations. The existing daemon must expose the required devices;
+process detection alone does not establish device readiness. NCO does not restart
+or take ownership of an existing rshim service.
+
 ## Feature flags
 Feature flags can be enabled via environment variables in the helm chart or NVIDIA Network Operator's NicClusterPolicy.
 Supported flags:
