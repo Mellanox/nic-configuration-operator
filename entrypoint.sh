@@ -19,13 +19,24 @@ set -e
 
 echo "=== NIC Configuration Daemon Startup ==="
 
-echo "Starting rshim daemon..."
-
-if rshim; then
-    echo "rshim started"
+# The DaemonSet shares the host PID namespace and /dev. Reuse an existing
+# rshim rather than competing for its BlueField PCI functions.
+if pgrep -x rshim > /dev/null; then
+    echo "rshim is already running; reusing the existing daemon"
 else
-    echo "Failed to start rshim daemon"
-    exit 1
+    status=$?
+    if [ "$status" -ne 1 ]; then
+        echo "Failed to check for an existing rshim daemon (pgrep exited $status)" >&2
+        exit "$status"
+    fi
+
+    echo "Starting rshim daemon..."
+    if rshim; then
+        echo "rshim started"
+    else
+        echo "Failed to start rshim daemon" >&2
+        exit 1
+    fi
 fi
 
 echo "Starting nic-configuration-daemon..."
