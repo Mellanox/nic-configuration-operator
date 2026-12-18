@@ -75,7 +75,14 @@ type DMSServer interface {
 	IsRunning() bool
 }
 
+// ServerOptions controls client target selection for a local DMS server.
+type ServerOptions struct {
+	// UsePCIAddress selects PCI addresses for gNMI even when fwctl is available.
+	UsePCIAddress bool
+}
+
 type dmsServer struct {
+	usePCIAddress bool
 	clients       map[string]*dmsClient
 	mutex         sync.RWMutex
 	serverPort    int
@@ -90,8 +97,14 @@ type dmsServer struct {
 
 // NewDMSServer creates a new instance of DMSServer that manages a local DMS server process
 func NewDMSServer() DMSServer {
+	return NewDMSServerWithOptions(ServerOptions{})
+}
+
+// NewDMSServerWithOptions creates a local DMS server with explicit client target selection.
+func NewDMSServerWithOptions(options ServerOptions) DMSServer {
 	log.Log.V(2).Info("Creating new DMS Server")
 	return &dmsServer{
+		usePCIAddress: options.UsePCIAddress,
 		clients:       make(map[string]*dmsClient),
 		serverPort:    basePort,
 		execInterface: execUtils.New(),
@@ -251,6 +264,7 @@ func (m *dmsServer) StartDMSServer(devices []v1alpha1.NicDevice) error {
 			targetPCI:     device.Status.Ports[0].PCI,
 			bindAddress:   bindAddress,
 			authParams:    []string{"--insecure"},
+			usePCIAddress: m.usePCIAddress,
 			execInterface: m.execInterface,
 		}
 		m.clients[utils.PCIDeviceAddress(device.Status.Ports[0].PCI)] = client

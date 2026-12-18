@@ -137,6 +137,28 @@ var _ = Describe("DMSServer", func() {
 				Expect(server.clients["0000:02:00"].targetPCI).To(Equal("0000:02:00.0"))
 			})
 
+			DescribeTable("propagates the configured PCI preference to all local clients",
+				func(usePCIAddress bool) {
+					server = NewDMSServerWithOptions(ServerOptions{UsePCIAddress: usePCIAddress}).(*dmsServer)
+					server.execInterface = fakeExec
+					for idx := range testDevices {
+						testDevices[idx].Status.Ports[0].FwctlDevice = "/dev/fwctl/fwctl3"
+					}
+					Expect(server.StartDMSServer(testDevices)).To(Succeed())
+					Expect(server.clients).To(HaveLen(2))
+					for _, client := range server.clients {
+						Expect(client.usePCIAddress).To(Equal(usePCIAddress))
+						expected := "fwctl3"
+						if usePCIAddress {
+							expected = client.targetPCI
+						}
+						Expect(client.gnmiTarget(client.deviceSnapshot())).To(Equal(expected))
+					}
+				},
+				Entry("explicit PCI", true),
+				Entry("default fwctl preference", false),
+			)
+
 			It("should keep distinct clients for devices with empty VPD metadata", func() {
 				for i := range testDevices {
 					testDevices[i].Status.SerialNumber = ""

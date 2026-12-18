@@ -145,7 +145,7 @@ func main() {
 	deviceDiscovery := devicediscovery.NewDeviceDiscovery(nodeName, nvConfigUtils)
 
 	// Initialize DMS server
-	dmsServer := dms.NewDMSServer()
+	dmsServer := dms.NewDMSServerWithOptions(dms.ServerOptions{UsePCIAddress: nvConfigOptions.UsePCIAddress})
 
 	// Start DMS server for all discovered devices
 	devices, err := deviceDiscovery.DiscoverNicDevices()

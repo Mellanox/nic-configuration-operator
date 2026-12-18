@@ -167,7 +167,8 @@ var _ = Describe("DMSClient", func() {
 	}
 
 	DescribeTable("gNMI target selection",
-		func(ports []v1alpha1.NicDevicePortSpec, expected string) {
+		func(usePCIAddress bool, ports []v1alpha1.NicDevicePortSpec, expected string) {
+			client.usePCIAddress = usePCIAddress
 			client.device.Ports = ports
 			checkCommand := func(cmd string, args ...string) exec.Cmd {
 				Expect(cmd).To(Equal(dmsClientPath))
@@ -177,29 +178,44 @@ var _ = Describe("DMSClient", func() {
 						Expect(args[n+1]).To(Equal(expected))
 					}
 				}
-				return createFakeCmd(makeGetOutput("/test", "/test", "value"), nil)
+				return createFakeCmd(makeBatchedGetOutput(
+					getOutputUpdate{displayPath: "/test", valueKeyPath: "/test", value: "value"},
+					getOutputUpdate{displayPath: "/other", valueKeyPath: "/other", value: "other"},
+				), nil)
 			}
-			fakeExec.CommandScript = []execTesting.FakeCommandAction{checkCommand, checkCommand, checkCommand}
+			fakeExec.CommandScript = []execTesting.FakeCommandAction{checkCommand, checkCommand, checkCommand, checkCommand}
 			_, err := client.RunGetPathCommand("/test", nil)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(client.RunSetPathCommand("/test", "value", "string", nil)).To(Succeed())
-			Expect(client.SetParameters([]types.ConfigurationParameter{
+			params := []types.ConfigurationParameter{
 				{Name: "test", DMSPath: "/test", Value: "value", ValueType: "string"},
-			})).To(Succeed())
-			Expect(fakeExec.CommandCalls).To(Equal(3))
+				{Name: "other", DMSPath: "/other", Value: "other", ValueType: "string"},
+			}
+			values, err := client.GetParameters(params)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(values).To(Equal(map[string]string{"/test": "value", "/other": "other"}))
+			Expect(client.SetParameters(params)).To(Succeed())
+			Expect(fakeExec.CommandCalls).To(Equal(4))
 		},
-		Entry("normalizes the first port's fwctl path", []v1alpha1.NicDevicePortSpec{
+		Entry("selects PCI despite discovered fwctl paths", true, []v1alpha1.NicDevicePortSpec{
+			{PCI: testPCI, FwctlDevice: "/dev/fwctl/fwctl3"},
+			{PCI: "0000:00:00.1", FwctlDevice: "/dev/fwctl/fwctl4"},
+		}, testPCI),
+		Entry("selects PCI despite a bare fwctl name", true, []v1alpha1.NicDevicePortSpec{
+			{PCI: testPCI, FwctlDevice: "fwctl3"},
+		}, testPCI),
+		Entry("normalizes the first port's fwctl path", false, []v1alpha1.NicDevicePortSpec{
 			{PCI: testPCI, FwctlDevice: "/dev/fwctl/fwctl3"},
 			{PCI: "0000:00:00.1", FwctlDevice: "/dev/fwctl/fwctl4"},
 		}, "fwctl3"),
-		Entry("accepts a bare fwctl name", []v1alpha1.NicDevicePortSpec{
+		Entry("accepts a bare fwctl name", false, []v1alpha1.NicDevicePortSpec{
 			{PCI: testPCI, FwctlDevice: "fwctl3"},
 		}, "fwctl3"),
-		Entry("falls back to PCI without using another port's fwctl", []v1alpha1.NicDevicePortSpec{
+		Entry("falls back to PCI without using another port's fwctl", false, []v1alpha1.NicDevicePortSpec{
 			{PCI: testPCI, FwctlDevice: ""},
 			{PCI: "0000:00:00.1", FwctlDevice: "/dev/fwctl/fwctl4"},
 		}, testPCI),
-		Entry("falls back to PCI with no ports", []v1alpha1.NicDevicePortSpec{}, testPCI),
+		Entry("falls back to PCI with no ports", false, []v1alpha1.NicDevicePortSpec{}, testPCI),
 	)
 
 	Describe("GetQoSSettings", func() {
