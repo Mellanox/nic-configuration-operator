@@ -12,7 +12,7 @@ A Helm chart for NIC Configuration Operator
 | configDaemon.image.repository | string | `"ghcr.io/mellanox"` | repository to use for the config daemon image |
 | configDaemon.image.tag | string | `"latest"` | image tag to use for the config daemon image |
 | configDaemon.nodeSelector | object | `{}` | node selector for the config daemon |
-| configDaemon.resources | object | `{"limits":{"cpu":"500m","memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}` | resources and limits for the config daemon |
+| configDaemon.resources | object | `{"limits":{"memory":"128Mi"},"requests":{"cpu":"10m","memory":"64Mi"}}` | resources and limits for the config daemon |
 | imagePullSecrets | list | `[]` | image pull secrets for both the operator and the config daemon |
 | logLevel | string | `"info"` | log level configuration (debug|info) |
 | nicFirmwareStorage | object | `{"availableStorageSize":"1Gi","create":true,"pvcName":"nic-fw-storage-pvc","storageClassName":""}` | settings to enable the NIC Firmware Storage |

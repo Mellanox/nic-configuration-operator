@@ -70,7 +70,6 @@ configDaemon:
   # -- resources and limits for the config daemon
   resources:
     limits:
-      cpu: 500m
       memory: 128Mi
     requests:
       cpu: 10m
