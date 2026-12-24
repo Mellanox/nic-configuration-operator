@@ -42,7 +42,6 @@ spec:
             privileged: true
           resources:
             limits:
-              cpu: 500m
               memory: 128Mi
             requests:
               cpu: 10m
