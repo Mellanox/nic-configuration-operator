@@ -18,6 +18,7 @@ var _ = Describe("Library discovery adapter", func() {
 	var inventory device.Inventory
 	var discoveryErr error
 	var adapter *deviceDiscovery
+	var linkStates map[string]string
 	BeforeEach(func() {
 		inventory = device.Inventory{Complete: true, Devices: []device.Device{
 			{ID: "opaque-a", Type: "1023", SerialNumber: "shared", PartNumber: "pn", PSID: "psid", FirmwareVersion: "1.2.3", ModelName: "CX8", SuperNIC: true, Ports: []device.Port{
@@ -27,7 +28,9 @@ var _ = Describe("Library discovery adapter", func() {
 			{ID: "opaque-b", Type: "1023", SerialNumber: "shared", DPU: true, Ports: []device.Port{{PCI: "0001:64:00.0"}}},
 		}}
 		discoveryErr = nil
-		adapter = &deviceDiscovery{nodeName: "worker", discover: func(context.Context) (device.Inventory, error) { return inventory, discoveryErr }}
+		linkStates = map[string]string{}
+		adapter = &deviceDiscovery{nodeName: "worker", discover: func(context.Context) (device.Inventory, error) { return inventory, discoveryErr },
+			linkState: func(interfaceName string) string { return linkStates[interfaceName] }}
 		previous, present := os.LookupEnv(consts.SKIP_DEVICE_ON_DISCOVERY_ERROR)
 		Expect(os.Unsetenv(consts.SKIP_DEVICE_ON_DISCOVERY_ERROR)).To(Succeed())
 		DeferCleanup(func() {
@@ -58,6 +61,15 @@ var _ = Describe("Library discovery adapter", func() {
 		Expect(s.Ports[0].NetworkInterface).To(Equal("eth0"))
 		Expect(s.Ports[0].RdmaInterface).To(Equal("mlx5_0"))
 		Expect(observed["0001:64:00"].Status.DPU).To(BeTrue())
+	})
+	It("reports the link state of each port's network interface", func() {
+		linkStates["eth0"] = consts.LinkStateUp
+		linkStates["eth1"] = consts.LinkStateNoCarrier
+		observed, err := adapter.DiscoverNicDevices()
+		Expect(err).NotTo(HaveOccurred())
+		Expect(observed["0000:64:00"].Status.Ports[0].LinkState).To(Equal(consts.LinkStateUp))
+		Expect(observed["0000:64:00"].Status.Ports[1].LinkState).To(Equal(consts.LinkStateNoCarrier))
+		Expect(observed["0001:64:00"].Status.Ports[0].LinkState).To(BeEmpty())
 	})
 	It("uses the library's explicit peer identity instead of serial grouping", func() {
 		inventory.Devices[0].NetworkBay = &device.NetworkBayInfo{ASIC: 0, PeerID: "opaque-b"}

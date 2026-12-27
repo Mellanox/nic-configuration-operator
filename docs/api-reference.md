@@ -536,6 +536,12 @@ NicDevicePortSpec describes the ports of the NIC
 <em>string</em></td>
 <td><p>RdmaInterface is the name of the rdma interface for this port, e.g. mlx5_1</p></td>
 </tr>
+<tr>
+<td><code>linkState</code><br />
+<em>string</em></td>
+<td><em>(Optional)</em>
+<p>LinkState is the operational carrier state of the port’s interface: up, no-carrier or down</p></td>
+</tr>
 </tbody>
 </table>
 

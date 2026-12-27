@@ -14,6 +14,7 @@ import (
 	"github.com/Mellanox/nic-configuration-operator/api/v1alpha1"
 	"github.com/Mellanox/nic-configuration-operator/pkg/consts"
 	"github.com/Mellanox/nic-configuration-operator/pkg/utils"
+	"github.com/vishvananda/netlink"
 )
 
 type DeviceDiscovery interface {
@@ -32,6 +33,7 @@ type IncompleteDeviceReporter interface {
 type deviceDiscovery struct {
 	nodeName          string
 	discover          func(context.Context) (device.Inventory, error)
+	linkState         func(interfaceName string) string
 	incompleteDevices map[string]error
 }
 
@@ -65,6 +67,7 @@ func (d *deviceDiscovery) DiscoverNicDevices() (map[string]v1alpha1.NicDevice, e
 			status.Ports = append(status.Ports, v1alpha1.NicDevicePortSpec{
 				PCI: port.PCI, FwctlDevice: port.Fwctl,
 				NetworkInterface: port.Netdev, RdmaInterface: port.RDMA,
+				LinkState: d.linkState(port.Netdev),
 			})
 		}
 		devices[key] = v1alpha1.NicDevice{Status: status}
@@ -121,6 +124,9 @@ func NewDeviceDiscovery(nodeName string) DeviceDiscovery {
 		nodeName: nodeName,
 		discover: func(ctx context.Context) (device.Inventory, error) {
 			return device.Discover(ctx, device.Options{})
+		},
+		linkState: func(interfaceName string) string {
+			return getLinkState(netlink.LinkByName, interfaceName)
 		},
 	}
 }
