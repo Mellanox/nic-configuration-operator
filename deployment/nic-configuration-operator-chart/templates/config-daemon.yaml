@@ -43,6 +43,7 @@ spec:
       serviceAccountName: {{ include "nic-configuration-operator.serviceAccountName" . }}
       terminationGracePeriodSeconds: 10
       hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       hostPID: true
       priorityClassName: system-node-critical
       containers:
