@@ -34,6 +34,7 @@ spec:
         control-plane: nic-configuration-daemon
     spec:
       hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       hostPID: true
       priorityClassName: system-node-critical
       containers:
