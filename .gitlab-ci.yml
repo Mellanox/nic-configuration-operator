@@ -77,9 +77,9 @@ variables:  # additional variables are defined at the gitlab group scope
   REGULAR_OPERATOR_IMAGE_NAME: nic-configuration-operator
   REGULAR_DAEMON_IMAGE_NAME: nic-configuration-operator-daemon
   BASE_IMAGE_DOCA_FULL_RT_HOST: nvcr.io/nvstaging/doca/doca:full-rt-3.5.0-host-dev
-  DOCA_DMS_SHA256_AMD64: 51e26e74be2d0506c369595c6a548d73924c038d335c7488a678d9ca779197fd
-  DOCA_DMS_SHA256_ARM64: ca033f1fd31986bda899b98f78fd99a5be50facd819fe48bc00efe937f05670d
-  DOCA_DMS_SHA256_RHEL_AMD64: 1f5cc0e2ae606cb6484184d8a3af3695703b2137814532a08f75c68268088098
+  DOCA_DMS_SHA256_AMD64: af6c6324953749d93b5640b650636cd601fbfa56c8f3416ced1aa2203e07c0d0
+  DOCA_DMS_SHA256_ARM64: e73448e95a1edb3875b3540ef69a7b22e62d42eec5f64d2fd0058044dae46614
+  DOCA_DMS_SHA256_RHEL_AMD64: 2fad245e5c5b4b630a03bce0636d35b45c320f6ed953d944679277d1380b370d
   # Pin the DOCA series per release branch; the resolver selects its latest patch.
   DOCA_SERIES: "3.5"
   GOV_READY_POLICY_FILE_PATH: pulse-scan-policies/prodsec_approved_govready_release_policy.json
